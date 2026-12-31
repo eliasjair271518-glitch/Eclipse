@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Gamepad2, RotateCcw, Smartphone, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeft, Gamepad2, Infinity as InfinityIcon, RotateCcw, Smartphone, Volume2, VolumeX, X } from 'lucide-react';
 import { PortraitAvatar } from './components/PortraitAvatar';
-import { TouchControls } from './components/TouchControls';
+import { SpecialBtnKind, TouchControls } from './components/TouchControls';
 import { soundEngine } from './game/audio';
 import { FightingEngine } from './game/engine';
 import {
@@ -11,8 +11,10 @@ import {
   HudSnapshot,
   InputState,
   RivalMode,
+  SP_COST,
   ScreenMode,
   TRANSFORM_THRESHOLD,
+  ULT_COST,
 } from './game/types';
 
 const ROSTER: FighterId[] = ['nightfall', 'daybreak', 'scarlet'];
@@ -42,6 +44,7 @@ const INITIAL_HUD: HudSnapshot = {
     blocking: false,
   },
   rivalMode: 'quieto',
+  infiniteEnergy: false,
   muted: false,
   banner: null,
 };
@@ -58,8 +61,11 @@ const KEY_MAP: Record<string, keyof InputState> = {
   KeyJ: 'a',
   KeyK: 'b',
   KeyL: 'c',
-  KeyU: 'd',
+  KeyM: 'd',
+  Semicolon: 'd',
+  KeyU: 'sp',
   KeyI: 'transform',
+  KeyO: 'ult',
 };
 
 function fighterAccentText(id: FighterId): string {
@@ -249,6 +255,10 @@ export function App() {
     engineRef.current?.setRivalMode(mode);
   };
 
+  const handleToggleInfiniteEnergy = () => {
+    engineRef.current?.toggleInfiniteEnergy();
+  };
+
   const handleToggleMute = () => {
     engineRef.current?.toggleMute();
   };
@@ -258,11 +268,18 @@ export function App() {
     engineRef.current?.setInputKey(kind, pressed);
   };
 
+  const handleSpecialPress = (kind: SpecialBtnKind, pressed: boolean) => {
+    soundEngine.unlock();
+    engineRef.current?.setInputKey(kind, pressed);
+  };
+
   const p1HpPct = Math.max(0, Math.min(100, (hud.p1.hp / hud.p1.maxHp) * 100));
   const p1TrailPct = Math.max(0, Math.min(100, (hud.p1.displayHp / hud.p1.maxHp) * 100));
   const p2HpPct = Math.max(0, Math.min(100, (hud.p2.hp / hud.p2.maxHp) * 100));
   const p2TrailPct = Math.max(0, Math.min(100, (hud.p2.displayHp / hud.p2.maxHp) * 100));
+  const p1SpReady = hud.p1.energy >= SP_COST;
   const p1EnergyReady = hud.p1.energy >= TRANSFORM_THRESHOLD;
+  const p1UltReady = hud.p1.energy >= ULT_COST;
 
   return (
     <div className="relative flex h-[100dvh] w-screen items-center justify-center overflow-hidden bg-[#050409] text-slate-100">
@@ -486,25 +503,42 @@ export function App() {
                     </div>
 
                     <div className="mt-1 flex items-center gap-1.5">
-                      <div className="relative h-1.5 flex-1 overflow-hidden border border-white/25 bg-black/70 -skew-x-12 sm:h-2">
+                      <div
+                        className={`relative h-1.5 flex-1 overflow-hidden border bg-black/70 -skew-x-12 sm:h-2 ${
+                          p1UltReady
+                            ? 'border-white shadow-[0_0_12px_rgba(253,224,71,0.75)]'
+                            : 'border-white/25'
+                        }`}
+                      >
                         <div
                           className={`h-full transition-[width] duration-75 ${
-                            hud.p1.transformed
-                              ? fighterBarGradient(hud.p1.id, 'r')
-                              : p1EnergyReady
+                            hud.p1.transformed || p1SpReady || p1EnergyReady || p1UltReady
                               ? fighterBarGradient(hud.p1.id, 'r')
                               : 'bg-slate-400'
-                          }`}
+                          } ${p1UltReady ? 'brightness-125' : ''}`}
                           style={{ width: `${hud.p1.energy}%` }}
                         />
-                        <div className="absolute inset-y-0 left-1/2 w-[1.5px] bg-white/85" />
+                        <div className="absolute inset-y-0 left-1/4 w-[1px] bg-white/60" />
+                        <div className="absolute inset-y-0 left-1/2 w-[1.5px] bg-white/90" />
                       </div>
                       <span
                         className={`font-mono-num text-[9px] font-bold sm:text-[10px] whitespace-nowrap ${
-                          hud.p1.transformed ? 'text-white' : p1EnergyReady ? 'text-amber-300' : 'text-slate-400'
+                          p1UltReady
+                            ? 'text-yellow-200'
+                            : hud.p1.transformed
+                            ? 'text-white'
+                            : p1EnergyReady
+                            ? 'text-amber-300'
+                            : p1SpReady
+                            ? 'text-slate-200'
+                            : 'text-slate-400'
                         }`}
                       >
-                        {hud.p1.transformed ? 'MAX' : p1EnergyReady ? `${hud.p1.energy}% · I` : `${hud.p1.energy}%`}
+                        {hud.infiniteEnergy
+                          ? '∞ MAX'
+                          : p1UltReady
+                          ? 'MAX · ULT'
+                          : `${hud.p1.energy}%`}
                       </span>
                     </div>
                   </div>
@@ -608,6 +642,20 @@ export function App() {
                   </button>
                   <button
                     type="button"
+                    onClick={handleToggleInfiniteEnergy}
+                    aria-label="Energía Infinita"
+                    className={`flex cursor-pointer items-center gap-1 border px-2 py-1 text-[10px] font-semibold backdrop-blur-sm whitespace-nowrap shrink-0 transition-colors sm:text-xs ${
+                      hud.infiniteEnergy
+                        ? 'border-amber-300/90 bg-amber-500/35 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.35)]'
+                        : 'border-white/20 bg-black/58 text-slate-300 hover:border-white/50 hover:text-white'
+                    }`}
+                  >
+                    <InfinityIcon className="h-3 w-3" />
+                    <span className="hidden sm:inline">Energía ∞</span>
+                    <span className="sm:hidden">∞</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setShowTouchPad((prev) => !prev)}
                     aria-label="Mostrar u ocultar controles táctiles"
                     className={`flex cursor-pointer items-center justify-center border px-1.5 py-1 backdrop-blur-sm shrink-0 ${
@@ -664,22 +712,27 @@ export function App() {
             {/* Desktop Keycap Legend (when touch pad hidden) */}
             {!showTouchPad && (
               <div className="pointer-events-none absolute inset-x-0 bottom-2.5 z-20 hidden justify-center md:flex">
-                <div className="flex items-center gap-3.5 border border-white/15 bg-black/58 px-4 py-1 text-[11px] text-slate-300 backdrop-blur-xs">
+                <div className="flex items-center gap-3 border border-white/15 bg-black/58 px-4 py-1 text-[11px] text-slate-300 backdrop-blur-xs">
                   <span><strong className="font-mono-num text-white">A/D</strong> Mover</span>
-                  <span><strong className="font-mono-num text-white">W/S</strong> Saltar / Agacharse</span>
-                  <span><strong className="font-mono-num text-white">J</strong> A · Puño D.</span>
-                  <span><strong className="font-mono-num text-amber-300">K</strong> B · Puño F.</span>
-                  <span><strong className="font-mono-num text-white">L</strong> C · Patada D.</span>
-                  <span><strong className="font-mono-num text-amber-300">U</strong> D · Patada F.</span>
+                  <span><strong className="font-mono-num text-white">W/S</strong> Saltar/Agach.</span>
+                  <span><strong className="font-mono-num text-white">J/K/L/M</strong> A/B/C/D</span>
                   <span>
-                    <strong className={p1EnergyReady ? 'font-mono-num text-orange-300' : 'font-mono-num text-white'}>I</strong>{' '}
-                    Despertar
+                    <strong className={p1SpReady ? 'font-mono-num text-sky-300' : 'font-mono-num text-white'}>U</strong>{' '}
+                    SP
+                  </span>
+                  <span>
+                    <strong className={p1EnergyReady ? 'font-mono-num text-amber-300' : 'font-mono-num text-white'}>I</strong>{' '}
+                    TF
+                  </span>
+                  <span>
+                    <strong className={p1UltReady ? 'font-mono-num text-yellow-200' : 'font-mono-num text-white'}>O</strong>{' '}
+                    ULT
                   </span>
                 </div>
               </div>
             )}
 
-            {/* Classic KOF Touch Controls: Virtual Joystick (Left) + A/B/C/D Arc (Right) */}
+            {/* Classic KOF Touch Controls: Virtual Joystick (Left) + SP/TF/ULT + A/B/C/D Arc (Right) */}
             {showTouchPad && (
               <TouchControls
                 onDirectionChange={(left, right, up, down) => {
@@ -687,7 +740,12 @@ export function App() {
                   engineRef.current?.setDirectionInput(left, right, up, down);
                 }}
                 onAttackPress={handleAttackPress}
-                fighterColor={hud.p1.id === 'nightfall' ? 'red' : 'gold'}
+                onSpecialPress={handleSpecialPress}
+                energy={hud.p1.energy}
+                transformed={hud.p1.transformed}
+                fighterColor={
+                  hud.p1.id === 'nightfall' ? 'red' : hud.p1.id === 'scarlet' ? 'orange' : 'gold'
+                }
               />
             )}
           </>

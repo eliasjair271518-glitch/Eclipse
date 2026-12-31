@@ -258,6 +258,54 @@ class SoundEngine {
   public playDash(): void {
     this.playNoiseBurst(0.11, 780, 0.065, 'bandpass');
   }
+
+  public playUltimate(id: 'nightfall' | 'daybreak' | 'scarlet'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Deep dramatic bass boom
+    const boom = ctx.createOscillator();
+    const boomGain = ctx.createGain();
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(175, now);
+    boom.frequency.exponentialRampToValueAtTime(28, now + 0.72);
+    boomGain.gain.setValueAtTime(0.28, now);
+    boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+    boom.connect(boomGain);
+    boomGain.connect(ctx.destination);
+    boom.start(now);
+    boom.stop(now + 0.8);
+
+    // Character-specific dramatic chord sting
+    const notes =
+      id === 'daybreak'
+        ? [523, 659, 784, 1046, 1318]
+        : id === 'scarlet'
+        ? [294, 370, 440, 587, 740]
+        : [147, 196, 220, 294, 311];
+
+    notes.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = id === 'daybreak' ? 'triangle' : 'sawtooth';
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(id === 'daybreak' ? 3800 : id === 'scarlet' ? 2200 : 1200, now);
+      osc.frequency.setValueAtTime(f, now + idx * 0.025);
+      osc.frequency.exponentialRampToValueAtTime(f * (id === 'nightfall' ? 0.94 : 1.04), now + 0.65);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.06 / (idx * 0.2 + 1), now + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.76);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.025);
+      osc.stop(now + 0.8);
+    });
+
+    this.playNoiseBurst(0.42, id === 'daybreak' ? 3200 : id === 'scarlet' ? 1400 : 520, 0.14, 'bandpass');
+  }
 }
 
 export const soundEngine = new SoundEngine();

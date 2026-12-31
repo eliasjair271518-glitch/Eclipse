@@ -1,5 +1,6 @@
 import { soundEngine } from './audio';
 import { renderFighter } from './fighterRenderer';
+import { renderProjectile, renderUltimateBackdrop, renderUltimateForeground } from './fxRenderer';
 import { renderStage } from './stageRenderer';
 import {
   ATTACK_DATA,
@@ -14,11 +15,15 @@ import {
   HudSnapshot,
   InputState,
   Particle,
+  Projectile,
   Rect,
   RivalMode,
+  SP_COST,
   STAGE_MAX_X,
   STAGE_MIN_X,
   TRANSFORM_THRESHOLD,
+  ULT_COST,
+  UltimateSequence,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from './types';
@@ -119,7 +124,24 @@ function createEmptyInput(): InputState {
     b: false,
     c: false,
     d: false,
+    sp: false,
     transform: false,
+    ult: false,
+  };
+}
+
+function createEmptyUltimate(): UltimateSequence {
+  return {
+    active: false,
+    attackerSide: 'p1',
+    fighterId: 'nightfall',
+    timer: 0,
+    duration: 1.25,
+    targetX: WORLD_WIDTH / 2,
+    targetY: GROUND_Y,
+    hitsDone: 0,
+    slashMarks: [],
+    pillars: [],
   };
 }
 
@@ -144,6 +166,11 @@ export class FightingEngine {
 
   private particles: Particle[] = [];
   private floatingNumbers: FloatingNumber[] = [];
+  private projectiles: Projectile[] = [];
+  private nextProjectileId = 1;
+  private infiniteEnergy = false;
+  private spSpawned: Record<'p1' | 'p2', boolean> = { p1: false, p2: false };
+  private ult: UltimateSequence = createEmptyUltimate();
 
   private hitstopTimer = 0;
   private screenShake = 0;
@@ -213,6 +240,8 @@ export class FightingEngine {
     this.mode = 'AMBIENT';
     this.particles = [];
     this.floatingNumbers = [];
+    this.projectiles = [];
+    this.ult = createEmptyUltimate();
     this.p1 = createFighter('nightfall', 'p1', 390, 1, 60);
     this.p2 = createFighter('daybreak', 'p2', 890, -1, 60);
     this.focusX = WORLD_WIDTH / 2;
@@ -224,10 +253,13 @@ export class FightingEngine {
     const resolvedRival: FighterId =
       rivalId ?? (playerId === 'nightfall' ? 'daybreak' : playerId === 'daybreak' ? 'nightfall' : 'nightfall');
     this.mode = 'TRAINING';
-    this.p1 = createFighter(playerId, 'p1', 390, 1, 60);
+    this.p1 = createFighter(playerId, 'p1', 390, 1, this.infiniteEnergy ? 100 : 60);
     this.p2 = createFighter(resolvedRival, 'p2', 890, -1, 50);
     this.particles = [];
     this.floatingNumbers = [];
+    this.projectiles = [];
+    this.spSpawned = { p1: false, p2: false };
+    this.ult = createEmptyUltimate();
     this.p1Input = createEmptyInput();
     this.p2Input = createEmptyInput();
     this.p1Pressed = {};
@@ -238,23 +270,36 @@ export class FightingEngine {
     this.zoomPulse = 0;
     const bannerColor =
       playerId === 'nightfall' ? '#ff3b5c' : playerId === 'scarlet' ? '#fb923c' : '#fde047';
-    this.showBanner('ENTRENAMIENTO', 'A/B Puños · C/D Patadas', bannerColor, 1.45);
+    this.showBanner('ENTRENAMIENTO', 'A/B/C/D · U SP · I TF · O ULT', bannerColor, 1.45);
     this.emitHud();
   }
 
   public resetTraining(): void {
     const playerId = this.p1.id;
     const rivalId = this.p2.id;
-    this.p1 = createFighter(playerId, 'p1', 390, 1, 60);
+    this.p1 = createFighter(playerId, 'p1', 390, 1, this.infiniteEnergy ? 100 : 60);
     this.p2 = createFighter(rivalId, 'p2', 890, -1, 50);
     this.particles = [];
     this.floatingNumbers = [];
+    this.projectiles = [];
+    this.spSpawned = { p1: false, p2: false };
+    this.ult = createEmptyUltimate();
     this.hitstopTimer = 0;
     this.screenShake = 0;
     this.screenFlash = 0.25;
     this.screenFlashColor = '#ffffff';
     soundEngine.playUiConfirm();
     this.emitHud();
+  }
+
+  public toggleInfiniteEnergy(): boolean {
+    this.infiniteEnergy = !this.infiniteEnergy;
+    if (this.infiniteEnergy) {
+      this.p1.energy = this.p1.maxEnergy;
+    }
+    soundEngine.playUiConfirm();
+    this.emitHud();
+    return this.infiniteEnergy;
   }
 
   public setRivalMode(mode: RivalMode): void {
@@ -307,7 +352,15 @@ export class FightingEngine {
   }
 
   private triggerDash(f: FighterState, dir: 1 | -1): void {
-    if (!f.grounded || f.action === 'hitstun' || f.action === 'blockstun' || f.action === 'transform' || f.attackKind) {
+    if (
+      !f.grounded ||
+      f.action === 'hitstun' ||
+      f.action === 'blockstun' ||
+      f.action === 'transform' ||
+      f.action === 'attack_sp' ||
+      f.action === 'attack_ult' ||
+      f.attackKind
+    ) {
       return;
     }
     const profile = FIGHTER_PROFILES[f.id];
@@ -362,23 +415,43 @@ export class FightingEngine {
       return;
     }
 
-    this.updateRivalAI(dt);
-    this.updateFighter(this.p1, this.p2, this.p1Input, this.p1Pressed, dt);
-    this.updateFighter(this.p2, this.p1, this.p2Input, this.p2Pressed, dt);
+    if (this.infiniteEnergy) {
+      this.p1.energy = this.p1.maxEnergy;
+    }
+
+    this.updateUltimate(dt);
+
+    if (!this.ult.active) {
+      this.updateRivalAI(dt);
+      this.updateFighter(this.p1, this.p2, this.p1Input, this.p1Pressed, dt);
+      this.updateFighter(this.p2, this.p1, this.p2Input, this.p2Pressed, dt);
+
+      this.resolvePushboxes();
+      this.checkMeleeHit(this.p1, this.p2);
+      this.checkMeleeHit(this.p2, this.p1);
+      this.updateProjectiles(dt);
+    } else {
+      // Keep lingering FX fading and physics minimal during cinematic Ultimate
+      this.updateFighterTimersOnly(this.p1, dt);
+      this.updateFighterTimersOnly(this.p2, dt);
+      this.updateProjectiles(dt * 0.25);
+    }
 
     this.p1Pressed = {};
     this.p2Pressed = {};
 
-    this.resolvePushboxes();
-    this.checkMeleeHit(this.p1, this.p2);
-    this.checkMeleeHit(this.p2, this.p1);
-
     // Training mode auto-regeneration
-    if (this.p2.timeSinceDamaged > 2.6 && this.p2.hp < this.p2.maxHp && this.p2.action !== 'hitstun') {
-      this.p2.hp = Math.min(this.p2.maxHp, this.p2.hp + this.p2.maxHp * 0.65 * dt);
+    if (!this.ult.active) {
+      if (this.p2.timeSinceDamaged > 2.6 && this.p2.hp < this.p2.maxHp && this.p2.action !== 'hitstun') {
+        this.p2.hp = Math.min(this.p2.maxHp, this.p2.hp + this.p2.maxHp * 0.65 * dt);
+      }
+      if (this.p1.timeSinceDamaged > 3.2 && this.p1.hp < this.p1.maxHp && this.p1.action !== 'hitstun') {
+        this.p1.hp = Math.min(this.p1.maxHp, this.p1.hp + this.p1.maxHp * 0.55 * dt);
+      }
     }
-    if (this.p1.timeSinceDamaged > 3.2 && this.p1.hp < this.p1.maxHp && this.p1.action !== 'hitstun') {
-      this.p1.hp = Math.min(this.p1.maxHp, this.p1.hp + this.p1.maxHp * 0.55 * dt);
+
+    if (this.infiniteEnergy) {
+      this.p1.energy = this.p1.maxEnergy;
     }
 
     for (const f of [this.p1, this.p2]) {
@@ -468,7 +541,9 @@ export class FightingEngine {
 
     if (f.transformed) {
       f.transformAuraTime += dt;
-      f.energy = Math.max(0, f.energy - 6.8 * dt);
+      if (!(this.infiniteEnergy && f.side === 'p1')) {
+        f.energy = Math.max(0, f.energy - 5.2 * dt);
+      }
       if (Math.random() < 0.45) {
         this.spawnAuraParticle(f);
       }
@@ -489,9 +564,10 @@ export class FightingEngine {
     f.afterimageCooldown -= dt;
     const shouldGhost =
       f.action === 'dash' ||
+      f.action === 'attack_ult' ||
       (f.transformed && (Math.abs(f.vx) > 220 || f.attackKind === 'b' || f.attackKind === 'd'));
     if (shouldGhost && f.afterimageCooldown <= 0) {
-      f.afterimageCooldown = f.action === 'dash' ? 0.032 : 0.048;
+      f.afterimageCooldown = f.action === 'dash' || f.action === 'attack_ult' ? 0.03 : 0.048;
       f.afterimages.push({
         x: f.x,
         y: f.y,
@@ -505,7 +581,16 @@ export class FightingEngine {
       });
     }
 
-    if (f.grounded && !f.attackKind && f.action !== 'hitstun' && f.action !== 'blockstun' && f.action !== 'dash' && f.action !== 'transform') {
+    if (
+      f.grounded &&
+      !f.attackKind &&
+      f.action !== 'hitstun' &&
+      f.action !== 'blockstun' &&
+      f.action !== 'dash' &&
+      f.action !== 'transform' &&
+      f.action !== 'attack_sp' &&
+      f.action !== 'attack_ult'
+    ) {
       if (opponent.x > f.x + 8) f.facing = 1;
       else if (opponent.x < f.x - 8) f.facing = -1;
     }
@@ -522,6 +607,22 @@ export class FightingEngine {
       f.vx = 0;
       if (f.actionTime >= 0.38) {
         f.action = 'idle';
+        f.actionTime = 0;
+      }
+    } else if (f.action === 'attack_sp') {
+      f.vx *= Math.pow(0.04, dt);
+      if (!this.spSpawned[f.side] && f.actionTime >= 0.12) {
+        this.spSpawned[f.side] = true;
+        this.spawnProjectile(f);
+      }
+      if (f.actionTime >= 0.44) {
+        f.action = f.grounded ? 'idle' : 'jump';
+        f.actionTime = 0;
+      }
+    } else if (f.action === 'attack_ult') {
+      f.vx = 0;
+      if (!this.ult.active) {
+        f.action = f.grounded ? 'idle' : 'jump';
         f.actionTime = 0;
       }
     } else if (f.action === 'dash') {
@@ -556,8 +657,12 @@ export class FightingEngine {
       f.crouching = f.grounded && input.down;
       f.blocking = f.grounded && holdingBack && this.isThreatActiveFor(f, opponent);
 
-      if (pressed.transform && !f.transformed && f.energy >= TRANSFORM_THRESHOLD) {
+      if (pressed.ult && f.energy >= ULT_COST && !this.ult.active) {
+        this.triggerUltimate(f, opponent);
+      } else if (pressed.transform && !f.transformed && f.energy >= TRANSFORM_THRESHOLD) {
         this.triggerTransform(f);
+      } else if (pressed.sp && f.energy >= SP_COST) {
+        this.triggerSpecial(f);
       } else if (pressed.a) {
         this.startAttack(f, 'a');
       } else if (pressed.b) {
@@ -615,12 +720,31 @@ export class FightingEngine {
     f.x = Math.max(STAGE_MIN_X, Math.min(STAGE_MAX_X, f.x));
   }
 
+  private updateFighterTimersOnly(f: FighterState, dt: number): void {
+    f.animTime += dt;
+    f.actionTime += dt;
+    f.hitFlash = Math.max(0, f.hitFlash - dt);
+    f.guardFlash = Math.max(0, f.guardFlash - dt);
+    f.transformCalloutTimer = Math.max(0, f.transformCalloutTimer - dt);
+    if (f.transformed) {
+      f.transformAuraTime += dt;
+    }
+    for (let i = f.afterimages.length - 1; i >= 0; i--) {
+      f.afterimages[i].alpha -= dt * 3.0;
+      if (f.afterimages[i].alpha <= 0) {
+        f.afterimages.splice(i, 1);
+      }
+    }
+  }
+
   private isThreatActiveFor(defender: FighterState, attacker: FighterState): boolean {
     if (this.rivalMode === 'guardia' && defender.side === 'p2') {
       return true;
     }
+    const incomingProj = this.projectiles.some((p) => p.ownerSide !== defender.side && Math.abs(p.x - defender.x) < 320);
+    if (incomingProj) return true;
     const dist = Math.abs(defender.x - attacker.x);
-    return attacker.attackKind !== null && dist < 290;
+    return (attacker.attackKind !== null || attacker.action === 'attack_sp') && dist < 290;
   }
 
   private startAttack(f: FighterState, kind: AttackKind): void {
@@ -636,7 +760,408 @@ export class FightingEngine {
     soundEngine.playSwing(kind === 'b' || kind === 'd', f.id === 'daybreak' && (kind === 'a' || kind === 'b'));
   }
 
+  private triggerSpecial(f: FighterState): void {
+    if (!(this.infiniteEnergy && f.side === 'p1')) {
+      f.energy = Math.max(0, f.energy - SP_COST);
+    }
+    f.action = 'attack_sp';
+    f.attackKind = null;
+    f.actionTime = 0;
+    f.blocking = false;
+    f.vx = f.facing * -85;
+    this.spSpawned[f.side] = false;
+    soundEngine.playSpecial(f.id === 'daybreak');
+    this.showBanner(
+      FIGHTER_PROFILES[f.id].spName.toUpperCase(),
+      FIGHTER_PROFILES[f.id].name,
+      f.id === 'nightfall' ? '#ff3b5c' : f.id === 'scarlet' ? '#fb923c' : '#fde047',
+      0.85
+    );
+    this.emitHud();
+  }
+
+  private spawnProjectile(f: FighterState): void {
+    const profile = FIGHTER_PROFILES[f.id];
+    const mult = f.transformed ? 1.28 : 1.0;
+    const isNight = f.id === 'nightfall';
+    const isDay = f.id === 'daybreak';
+
+    const speed = isNight ? 660 : isDay ? 980 : 810;
+    const w = isNight ? (f.transformed ? 86 : 70) : isDay ? (f.transformed ? 148 : 122) : f.transformed ? 68 : 54;
+    const h = isNight ? (f.transformed ? 104 : 84) : isDay ? (f.transformed ? 48 : 38) : f.transformed ? 68 : 54;
+    const baseDmg = isNight ? 132 : isDay ? 144 : 138;
+    const dmg = Math.round(baseDmg * profile.damageScale * mult);
+
+    this.projectiles.push({
+      id: this.nextProjectileId++,
+      ownerSide: f.side,
+      fighterId: f.id,
+      x: f.x + f.facing * 68,
+      y: f.y - (f.crouching ? 88 : 126),
+      vx: f.facing * speed,
+      w,
+      h,
+      facing: f.facing,
+      damage: dmg,
+      chipDamage: Math.round(dmg * 0.16),
+      hitstun: 0.44,
+      blockstun: 0.25,
+      hitstop: 0.08,
+      knockbackX: isDay ? 420 : isNight ? 340 : 380,
+      knockbackY: isDay ? -120 : -160,
+      transformed: f.transformed,
+      life: 0,
+      maxLife: 1.85,
+    });
+
+    const flashColor = isNight ? '#ff2e4c' : isDay ? '#fef08a' : '#f97316';
+    this.spawnBurst(f.x + f.facing * 62, f.y - 122, flashColor, 10, isDay ? 'shard' : 'spark');
+    this.screenShake = 6;
+  }
+
+  private updateProjectiles(dt: number): void {
+    // Check mid-air projectile clash
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      for (let j = i - 1; j >= 0; j--) {
+        const a = this.projectiles[i];
+        const b = this.projectiles[j];
+        if (!a || !b || a.ownerSide === b.ownerSide) continue;
+        const rectA: Rect = { x: a.x - a.w / 2, y: a.y - a.h / 2, w: a.w, h: a.h };
+        const rectB: Rect = { x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h };
+        if (rectsOverlap(rectA, rectB)) {
+          const cx = (a.x + b.x) / 2;
+          const cy = (a.y + b.y) / 2;
+          this.spawnBurst(cx, cy, '#ffffff', 16, 'spark');
+          this.spawnBurst(cx, cy, '#fde047', 10, 'shard');
+          soundEngine.playHit('heavy', true);
+          this.screenShake = 10;
+          this.projectiles.splice(i, 1);
+          this.projectiles.splice(j, 1);
+          i = Math.min(i, this.projectiles.length);
+          break;
+        }
+      }
+    }
+
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.life += dt;
+      p.x += p.vx * dt;
+
+      // Elemental trail particles
+      if (Math.random() < 0.72) {
+        const c =
+          p.fighterId === 'nightfall'
+            ? Math.random() < 0.6
+              ? '#ff2e4c'
+              : '#1a060c'
+            : p.fighterId === 'daybreak'
+            ? Math.random() < 0.6
+              ? '#fde047'
+              : '#38bdf8'
+            : Math.random() < 0.5
+            ? '#f97316'
+            : Math.random() < 0.75
+            ? '#fbbf24'
+            : '#bae6fd';
+        this.particles.push({
+          x: p.x - p.facing * (p.w * 0.3) + (Math.random() - 0.5) * 18,
+          y: p.y + (Math.random() - 0.5) * (p.h * 0.65),
+          vx: -p.facing * (60 + Math.random() * 90),
+          vy: (Math.random() - 0.5) * 60,
+          size: 3.5 + Math.random() * 4.5,
+          alpha: 0.85,
+          life: 0,
+          maxLife: 0.25 + Math.random() * 0.14,
+          color: c,
+          shape: p.fighterId === 'daybreak' ? 'shard' : p.fighterId === 'nightfall' ? 'smoke' : 'spark',
+          rotation: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 8,
+          gravity: p.fighterId === 'scarlet' ? -60 : 20,
+        });
+      }
+
+      if (p.life >= p.maxLife || p.x < -140 || p.x > WORLD_WIDTH + 140) {
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+
+      const attacker = p.ownerSide === 'p1' ? this.p1 : this.p2;
+      const defender = p.ownerSide === 'p1' ? this.p2 : this.p1;
+      const projRect: Rect = { x: p.x - p.w / 2, y: p.y - p.h / 2, w: p.w, h: p.h };
+      const hurtbox = getHurtbox(defender);
+
+      if (rectsOverlap(projRect, hurtbox)) {
+        this.applyHit(
+          attacker,
+          defender,
+          p.damage,
+          p.chipDamage,
+          0,
+          p.hitstun,
+          p.blockstun,
+          p.hitstop,
+          p.knockbackX,
+          p.knockbackY,
+          p.x,
+          p.y,
+          'heavy',
+          false
+        );
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private triggerUltimate(f: FighterState, opponent: FighterState): void {
+    if (!(this.infiniteEnergy && f.side === 'p1')) {
+      f.energy = 0;
+    }
+    f.action = 'attack_ult';
+    f.attackKind = null;
+    f.actionTime = 0;
+    f.vx = 0;
+    f.blocking = false;
+    f.facing = opponent.x >= f.x ? 1 : -1;
+
+    opponent.vx = 0;
+    opponent.vy = 0;
+    opponent.y = GROUND_Y;
+    opponent.grounded = true;
+    opponent.blocking = false;
+    opponent.attackKind = null;
+    opponent.action = 'hitstun';
+    opponent.stunTimer = 1.65;
+
+    const isNight = f.id === 'nightfall';
+    const isDay = f.id === 'daybreak';
+    const duration = isNight ? 1.28 : isDay ? 1.28 : 1.32;
+
+    this.ult = {
+      active: true,
+      attackerSide: f.side,
+      fighterId: f.id,
+      timer: 0,
+      duration,
+      targetX: opponent.x,
+      targetY: opponent.y,
+      hitsDone: 0,
+      slashMarks: [],
+      pillars: [],
+    };
+
+    // 0.4s dramatic hitstop + flash + zoom pulse
+    this.hitstopTimer = 0.4;
+    this.screenFlash = 1.0;
+    this.screenFlashColor = isNight ? '#ff1e42' : isDay ? '#fef08a' : '#f97316';
+    this.screenShake = 22;
+    this.zoomPulse = 1.15;
+
+    soundEngine.playUltimate(f.id);
+    const prof = FIGHTER_PROFILES[f.id];
+    this.showBanner(
+      prof.ultName.toUpperCase(),
+      `ULTIMATE · ${prof.name}`,
+      isNight ? '#ff3b5c' : isDay ? '#fde047' : '#fb923c',
+      1.6
+    );
+    this.emitHud();
+  }
+
+  private dealUltimateHit(attacker: FighterState, defender: FighterState, damage: number, hitX: number, hitY: number, isFinal: boolean): void {
+    defender.hp = Math.max(1, defender.hp - damage);
+    defender.hitFlash = 0.16;
+    defender.action = 'hitstun';
+    defender.stunTimer = isFinal ? 0.68 : 0.42;
+    defender.timeSinceDamaged = 0;
+
+    const pushDir = attacker.x <= defender.x ? 1 : -1;
+    if (isFinal) {
+      defender.vx = pushDir * 490;
+      defender.vy = -290;
+      defender.grounded = false;
+      this.screenShake = 24;
+      this.screenFlash = 0.72;
+      this.screenFlashColor =
+        attacker.id === 'nightfall' ? '#ff2e4c' : attacker.id === 'daybreak' ? '#ffffff' : '#fb923c';
+    } else {
+      this.screenShake = 12;
+    }
+
+    soundEngine.playHit(isFinal ? 'heavy' : 'kick', attacker.id === 'daybreak');
+
+    const mainColor =
+      attacker.id === 'nightfall' ? '#ff2e4c' : attacker.id === 'daybreak' ? '#fde047' : '#fb923c';
+    const secColor =
+      attacker.id === 'nightfall' ? '#ffffff' : attacker.id === 'daybreak' ? '#38bdf8' : '#bae6fd';
+    this.spawnBurst(hitX, hitY, mainColor, isFinal ? 26 : 12, 'spark');
+    this.spawnBurst(
+      hitX,
+      hitY,
+      secColor,
+      isFinal ? 18 : 8,
+      attacker.id === 'daybreak' ? 'feather' : 'shard'
+    );
+    this.particles.push({
+      x: hitX,
+      y: hitY,
+      vx: 0,
+      vy: 0,
+      size: isFinal ? 38 : 18,
+      alpha: 0.95,
+      life: 0,
+      maxLife: isFinal ? 0.42 : 0.24,
+      color: mainColor,
+      shape: 'ring',
+      rotation: 0,
+      vRot: 0,
+      gravity: 0,
+      strokeWidth: isFinal ? 8 : 4,
+    });
+
+    this.floatingNumbers.push({
+      x: hitX + (Math.random() - 0.5) * 44,
+      y: hitY - 24 - (Math.random() - 0.5) * 28,
+      vy: -115 - Math.random() * 35,
+      text: `${damage}`,
+      color: isFinal ? '#ffffff' : mainColor,
+      scale: isFinal ? 1.65 : 1.18,
+      life: 0,
+      maxLife: 0.78,
+    });
+  }
+
+  private updateUltimate(dt: number): void {
+    // Decay slash marks and pillars even after ult ends so tails/explosions fade smoothly
+    for (let i = this.ult.slashMarks.length - 1; i >= 0; i--) {
+      this.ult.slashMarks[i].life -= dt * 2.2;
+      if (this.ult.slashMarks[i].life <= 0) {
+        this.ult.slashMarks.splice(i, 1);
+      }
+    }
+    for (let i = this.ult.pillars.length - 1; i >= 0; i--) {
+      this.ult.pillars[i].life += dt;
+      if (this.ult.pillars[i].life >= this.ult.pillars[i].maxLife) {
+        this.ult.pillars.splice(i, 1);
+      }
+    }
+
+    if (!this.ult.active) return;
+
+    this.ult.timer += dt;
+    const attacker = this.ult.attackerSide === 'p1' ? this.p1 : this.p2;
+    const defender = this.ult.attackerSide === 'p1' ? this.p2 : this.p1;
+    const t = this.ult.timer;
+    const tx = this.ult.targetX;
+    const ty = GROUND_Y - 125;
+
+    if (this.ult.fighterId === 'nightfall') {
+      // Eclipse Total: teleport right in front of rival, 5 rapid slashes, then huge burst
+      if (this.ult.hitsDone === 0 && t >= 0.08) {
+        this.ult.hitsDone = 1;
+        const dir: 1 | -1 = attacker.x <= tx ? 1 : -1;
+        attacker.x = Math.max(STAGE_MIN_X, Math.min(STAGE_MAX_X, tx - dir * 108));
+        attacker.facing = dir;
+        this.spawnBurst(attacker.x, GROUND_Y - 110, '#ff1e42', 14, 'smoke');
+        this.ult.slashMarks.push({ x: tx, y: ty, angle: -0.45, length: 180, life: 1 });
+        this.dealUltimateHit(attacker, defender, 44, tx, ty, false);
+      } else if (this.ult.hitsDone === 1 && t >= 0.22) {
+        this.ult.hitsDone = 2;
+        this.ult.slashMarks.push({ x: tx + 10, y: ty - 14, angle: 0.65, length: 195, life: 1 });
+        this.dealUltimateHit(attacker, defender, 44, tx + 12, ty - 12, false);
+      } else if (this.ult.hitsDone === 2 && t >= 0.36) {
+        this.ult.hitsDone = 3;
+        this.ult.slashMarks.push({ x: tx - 8, y: ty + 18, angle: -1.12, length: 205, life: 1 });
+        this.dealUltimateHit(attacker, defender, 44, tx - 8, ty + 18, false);
+      } else if (this.ult.hitsDone === 3 && t >= 0.5) {
+        this.ult.hitsDone = 4;
+        this.ult.slashMarks.push({ x: tx + 4, y: ty - 4, angle: 0.06, length: 220, life: 1 });
+        this.dealUltimateHit(attacker, defender, 44, tx + 6, ty, false);
+      } else if (this.ult.hitsDone === 4 && t >= 0.64) {
+        this.ult.hitsDone = 5;
+        this.ult.slashMarks.push({ x: tx, y: ty, angle: 1.32, length: 235, life: 1 });
+        this.dealUltimateHit(attacker, defender, 44, tx, ty - 6, false);
+      } else if (this.ult.hitsDone === 5 && t >= 0.92) {
+        this.ult.hitsDone = 6;
+        this.ult.slashMarks.push({ x: tx, y: ty, angle: -0.78, length: 320, life: 1.25 });
+        this.ult.slashMarks.push({ x: tx, y: ty, angle: 0.78, length: 320, life: 1.25 });
+        this.dealUltimateHit(attacker, defender, 118, tx, ty, true);
+      }
+    } else if (this.ult.fighterId === 'daybreak') {
+      // Juicio Celestial: 3 giant light sword pillars crashing down from the sky
+      const spots = [tx - 82, tx + 78, tx];
+      const timings = [0.22, 0.5, 0.84];
+      for (let i = 0; i < 3; i++) {
+        if (this.ult.hitsDone === i && t >= timings[i]) {
+          this.ult.hitsDone = i + 1;
+          const isFinal = i === 2;
+          this.ult.pillars.push({
+            x: spots[i],
+            width: isFinal ? 128 : 88,
+            life: 0,
+            maxLife: isFinal ? 0.65 : 0.48,
+            colorA: '#fef08a',
+            colorB: '#38bdf8',
+            isSword: true,
+          });
+          this.dealUltimateHit(attacker, defender, isFinal ? 140 : 96, spots[i], ty, isFinal);
+        }
+      }
+    } else {
+      // Danza de las Nueve Colas: swift fiery dash + 4 erupting flame pillars around rival
+      if (t >= 0.08 && t <= 0.42) {
+        const dir: 1 | -1 = attacker.x <= tx ? 1 : -1;
+        const targetStandX = Math.max(STAGE_MIN_X, Math.min(STAGE_MAX_X, tx - dir * 96));
+        attacker.x += (targetStandX - attacker.x) * Math.min(1, dt * 11);
+        attacker.facing = dir;
+        if (Math.random() < 0.85) {
+          attacker.afterimages.push({
+            x: attacker.x,
+            y: attacker.y,
+            facing: attacker.facing,
+            action: 'attack_ult',
+            actionTime: attacker.actionTime,
+            attackKind: null,
+            transformed: true,
+            alpha: 0.45,
+            color: '#f97316',
+          });
+        }
+      }
+      if (this.ult.hitsDone === 0 && t >= 0.22) {
+        this.ult.hitsDone = 1;
+        this.dealUltimateHit(attacker, defender, 52, tx, ty, false);
+      } else if (this.ult.hitsDone === 1 && t >= 0.38) {
+        this.ult.hitsDone = 2;
+        this.dealUltimateHit(attacker, defender, 52, tx, ty - 14, false);
+      } else if (this.ult.hitsDone === 2 && t >= 0.54) {
+        this.ult.hitsDone = 3;
+        this.ult.pillars.push({ x: tx - 90, width: 68, life: 0, maxLife: 0.55, colorA: '#fbbf24', colorB: '#dc2626' });
+        this.dealUltimateHit(attacker, defender, 56, tx - 50, ty, false);
+      } else if (this.ult.hitsDone === 3 && t >= 0.68) {
+        this.ult.hitsDone = 4;
+        this.ult.pillars.push({ x: tx + 90, width: 68, life: 0, maxLife: 0.55, colorA: '#fbbf24', colorB: '#dc2626' });
+        this.dealUltimateHit(attacker, defender, 56, tx + 50, ty, false);
+      } else if (this.ult.hitsDone === 4 && t >= 0.88) {
+        this.ult.hitsDone = 5;
+        this.ult.pillars.push({ x: tx - 38, width: 92, life: 0, maxLife: 0.66, colorA: '#bae6fd', colorB: '#ea580c' });
+        this.ult.pillars.push({ x: tx + 38, width: 92, life: 0, maxLife: 0.66, colorA: '#fef08a', colorB: '#dc2626' });
+        this.dealUltimateHit(attacker, defender, 114, tx, ty, true);
+      }
+    }
+
+    if (t >= this.ult.duration) {
+      this.ult.active = false;
+      attacker.action = 'idle';
+      attacker.actionTime = 0;
+      this.emitHud();
+    }
+  }
+
   private triggerTransform(f: FighterState): void {
+    if (!(this.infiniteEnergy && f.side === 'p1')) {
+      f.energy = Math.max(0, f.energy - TRANSFORM_THRESHOLD);
+    }
     f.transformed = true;
     f.transformAuraTime = 0;
     f.transformCalloutTimer = 1.1;
@@ -750,13 +1275,15 @@ export class FightingEngine {
     knockbackY: number,
     impactX: number,
     impactY: number,
-    strength: 'light' | 'heavy' | 'kick'
+    strength: 'light' | 'heavy' | 'kick',
+    grantEnergy = true
   ): void {
     const canBlock =
       defender.grounded &&
       defender.action !== 'hitstun' &&
       !defender.attackKind &&
       defender.action !== 'transform' &&
+      defender.action !== 'attack_ult' &&
       (defender.blocking || (defender.side === 'p2' && this.rivalMode === 'guardia'));
 
     const pushDir = attacker.x <= defender.x ? 1 : -1;
@@ -769,8 +1296,10 @@ export class FightingEngine {
       defender.guardFlash = 0.22;
       defender.vx = pushDir * knockbackX * 0.65;
       defender.timeSinceDamaged = 0;
-      attacker.energy = Math.min(attacker.maxEnergy, attacker.energy + energyGain * 0.45);
-      defender.energy = Math.min(defender.maxEnergy, defender.energy + energyGain * 0.55);
+      if (grantEnergy) {
+        attacker.energy = Math.min(attacker.maxEnergy, attacker.energy + energyGain * 0.45);
+        defender.energy = Math.min(defender.maxEnergy, defender.energy + energyGain * 0.55);
+      }
 
       this.hitstopTimer = hitstop * 0.65;
       this.screenShake = strength === 'heavy' ? 7 : 4;
@@ -804,10 +1333,10 @@ export class FightingEngine {
       defender.grounded = false;
     }
 
-    if (!attacker.transformed) {
+    if (grantEnergy && !attacker.transformed) {
       attacker.energy = Math.min(attacker.maxEnergy, attacker.energy + energyGain);
     }
-    if (!defender.transformed) {
+    if (grantEnergy && !defender.transformed) {
       defender.energy = Math.min(defender.maxEnergy, defender.energy + energyGain * 0.55);
     }
 
@@ -1005,10 +1534,19 @@ export class FightingEngine {
       strength: awakeningFighter ? 1 : 0,
     });
 
-    const first = this.p1.attackKind ? this.p2 : this.p1;
+    renderUltimateBackdrop(ctx, this.ult, this.worldTime);
+
+    const first =
+      this.p1.attackKind || this.p1.action === 'attack_ult' ? this.p2 : this.p1;
     const second = first === this.p1 ? this.p2 : this.p1;
     renderFighter(ctx, first, GROUND_Y);
     renderFighter(ctx, second, GROUND_Y);
+
+    for (const proj of this.projectiles) {
+      renderProjectile(ctx, proj, this.worldTime);
+    }
+
+    renderUltimateForeground(ctx, this.ult);
 
     this.renderParticles(ctx);
     this.renderFloatingNumbers(ctx);
@@ -1120,6 +1658,7 @@ export class FightingEngine {
         blocking: this.p2.blocking || this.rivalMode === 'guardia',
       },
       rivalMode: this.rivalMode,
+      infiniteEnergy: this.infiniteEnergy,
       muted: soundEngine.muted,
       banner: this.bannerState,
     });

@@ -179,6 +179,23 @@ function computePose(f: FighterState): Pose {
     p.backArm = { elbowX: -30, elbowY: -112, handX: -50, handY: -132 };
     p.frontLeg = { kneeX: 18, kneeY: -42, footX: 32, footY: -5 };
     p.backLeg = { kneeX: -26, kneeY: -44, footX: -40, footY: -5 };
+  } else if (f.action === 'attack_sp') {
+    const cast = at >= 0.12;
+    p.bodyLean = cast ? 0.3 : -0.2;
+    p.frontArm = { elbowX: cast ? 38 : -8, elbowY: -120, handX: cast ? 72 : 4, handY: -122 };
+    p.backArm = { elbowX: cast ? 28 : -20, elbowY: -116, handX: cast ? 58 : -6, handY: -120 };
+    p.swordAngle = cast ? 0.0 : -2.1;
+    p.swordExtend = cast ? 18 : 0;
+  } else if (f.action === 'attack_ult') {
+    const pulse = Math.sin(at * 34) * 5;
+    p.bodyLean = 0.28;
+    p.hipY = -80;
+    p.frontArm = { elbowX: 36, elbowY: -124 + pulse, handX: 78, handY: -132 - pulse };
+    p.backArm = { elbowX: -28, elbowY: -116, handX: -48, handY: -126 };
+    p.frontLeg = { kneeX: 34, kneeY: -40, footX: 46, footY: -5 };
+    p.backLeg = { kneeX: -26, kneeY: -42, footX: -44, footY: -5 };
+    p.swordAngle = -1.1 + Math.sin(at * 18) * 0.6;
+    p.swordExtend = 26;
   } else if (f.action === 'transform') {
     const pulse = Math.sin(at * 28) * 3;
     p.bodyLean = -0.18;

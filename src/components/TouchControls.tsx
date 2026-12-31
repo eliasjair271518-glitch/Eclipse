@@ -1,14 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { AttackKind } from '../game/types';
+import { AttackKind, SP_COST, TRANSFORM_THRESHOLD, ULT_COST } from '../game/types';
+
+export type SpecialBtnKind = 'sp' | 'transform' | 'ult';
+type AnyBtnKind = AttackKind | SpecialBtnKind;
 
 interface TouchControlsProps {
   onDirectionChange: (left: boolean, right: boolean, up: boolean, down: boolean) => void;
   onAttackPress: (kind: AttackKind, pressed: boolean) => void;
-  fighterColor: 'red' | 'gold';
+  onSpecialPress: (kind: SpecialBtnKind, pressed: boolean) => void;
+  energy: number;
+  transformed: boolean;
+  fighterColor: 'red' | 'gold' | 'orange';
 }
 
 const STICK_MAX_RADIUS = 42;
 const STICK_DEADZONE = 10;
+
+const ALL_BUTTONS: AnyBtnKind[] = ['a', 'b', 'c', 'd', 'sp', 'transform', 'ult'];
 
 interface Dirs {
   left: boolean;
@@ -20,41 +28,60 @@ interface Dirs {
 export function TouchControls({
   onDirectionChange,
   onAttackPress,
+  onSpecialPress,
+  energy,
+  transformed,
   fighterColor,
 }: TouchControlsProps) {
   const stickZoneRef = useRef<HTMLDivElement | null>(null);
   const stickBaseRef = useRef<HTMLDivElement | null>(null);
   const stickKnobRef = useRef<HTMLDivElement | null>(null);
 
-  const btnRefs = useRef<Record<AttackKind, HTMLButtonElement | null>>({
+  const btnRefs = useRef<Record<AnyBtnKind, HTMLButtonElement | null>>({
     a: null,
     b: null,
     c: null,
     d: null,
+    sp: null,
+    transform: null,
+    ult: null,
   });
 
   // Always keep latest callbacks in refs so native listeners never detach/reset on HUD re-renders
   const dirCbRef = useRef(onDirectionChange);
   const atkCbRef = useRef(onAttackPress);
+  const spCbRef = useRef(onSpecialPress);
   dirCbRef.current = onDirectionChange;
   atkCbRef.current = onAttackPress;
+  spCbRef.current = onSpecialPress;
 
   const activeTouchIdRef = useRef<number | null>(null);
   const mouseDraggingRef = useRef(false);
   const lastDirRef = useRef<Dirs>({ left: false, right: false, up: false, down: false });
-  const activeBtnTouchesRef = useRef<Map<number, AttackKind>>(new Map());
-  const activeBtnMouseRef = useRef<AttackKind | null>(null);
+  const activeBtnTouchesRef = useRef<Map<number, AnyBtnKind>>(new Map());
+  const activeBtnMouseRef = useRef<AnyBtnKind | null>(null);
 
   const [stickActive, setStickActive] = useState(false);
   const [activeDirs, setActiveDirs] = useState<Dirs>({ left: false, right: false, up: false, down: false });
-  const [pressedBtn, setPressedBtn] = useState<Record<AttackKind, boolean>>({
+  const [pressedBtn, setPressedBtn] = useState<Record<AnyBtnKind, boolean>>({
     a: false,
     b: false,
     c: false,
     d: false,
+    sp: false,
+    transform: false,
+    ult: false,
   });
 
   useEffect(() => {
+    const dispatchBtn = (kind: AnyBtnKind, pressed: boolean) => {
+      if (kind === 'sp' || kind === 'transform' || kind === 'ult') {
+        spCbRef.current(kind, pressed);
+      } else {
+        atkCbRef.current(kind, pressed);
+      }
+    };
+
     const applyKnobTransform = (x: number, y: number, animate: boolean) => {
       const knobEl = stickKnobRef.current;
       if (!knobEl) return;
@@ -97,7 +124,7 @@ export function TouchControls({
       let up = false;
       let down = false;
       if (dist > STICK_DEADZONE) {
-        const angle = Math.atan2(dy, dx); // -PI..PI, PI/2 = down, -PI/2 = up
+        const angle = Math.atan2(dy, dx);
         const cos = Math.cos(angle);
         const sin = Math.sin(angle);
         left = cos < -0.36;
@@ -146,7 +173,6 @@ export function TouchControls({
     const onWindowTouchEnd = (e: TouchEvent) => {
       const trackedId = activeTouchIdRef.current;
       if (trackedId !== null) {
-        // Only release if the exact joystick touch is actually gone from active touches
         let stillDown = false;
         for (let i = 0; i < e.touches.length; i++) {
           if (e.touches[i].identifier === trackedId) {
@@ -159,7 +185,7 @@ export function TouchControls({
         }
       }
 
-      // Clean up any lifted attack button touches independently
+      // Clean up any lifted attack/special button touches independently
       const btnMap = activeBtnTouchesRef.current;
       if (btnMap.size > 0) {
         const aliveIds = new Set<number>();
@@ -169,7 +195,7 @@ export function TouchControls({
         for (const [id, kind] of Array.from(btnMap.entries())) {
           if (!aliveIds.has(id)) {
             btnMap.delete(id);
-            atkCbRef.current(kind, false);
+            dispatchBtn(kind, false);
             setPressedBtn((prev) => ({ ...prev, [kind]: false }));
           }
         }
@@ -197,14 +223,14 @@ export function TouchControls({
       if (activeBtnMouseRef.current) {
         const kind = activeBtnMouseRef.current;
         activeBtnMouseRef.current = null;
-        atkCbRef.current(kind, false);
+        dispatchBtn(kind, false);
         setPressedBtn((prev) => ({ ...prev, [kind]: false }));
       }
     };
 
-    // Bind attack buttons with native non-passive touch listeners so multi-touch never steals joystick
+    // Bind ALL action buttons with native non-passive touch listeners so multi-touch never steals joystick
     const btnCleanups: Array<() => void> = [];
-    (['a', 'b', 'c', 'd'] as AttackKind[]).forEach((kind) => {
+    ALL_BUTTONS.forEach((kind) => {
       const el = btnRefs.current[kind];
       if (!el) return;
 
@@ -216,7 +242,7 @@ export function TouchControls({
           activeBtnTouchesRef.current.set(t.identifier, kind);
         }
         setPressedBtn((prev) => ({ ...prev, [kind]: true }));
-        atkCbRef.current(kind, true);
+        dispatchBtn(kind, true);
       };
 
       const onMouseDown = (e: MouseEvent) => {
@@ -224,7 +250,7 @@ export function TouchControls({
         e.stopPropagation();
         activeBtnMouseRef.current = kind;
         setPressedBtn((prev) => ({ ...prev, [kind]: true }));
-        atkCbRef.current(kind, true);
+        dispatchBtn(kind, true);
       };
 
       el.addEventListener('touchstart', onTouchStart, { passive: false });
@@ -262,16 +288,45 @@ export function TouchControls({
   const strongStyle =
     fighterColor === 'red'
       ? 'border-red-400/75 bg-red-600/35 text-red-50'
+      : fighterColor === 'orange'
+      ? 'border-orange-400/75 bg-orange-600/35 text-orange-50'
       : 'border-amber-300/75 bg-amber-500/32 text-amber-50';
 
   const weakStyle = 'border-white/42 bg-black/40 text-white';
 
-  const activeScale = (kind: AttackKind) => (pressedBtn[kind] ? 'scale-90 brightness-125' : '');
+  const activeScale = (kind: AnyBtnKind) => (pressedBtn[kind] ? 'scale-90 brightness-125' : '');
 
-  const dirColor = fighterColor === 'red' ? 'text-red-400' : 'text-amber-300';
+  const dirColor =
+    fighterColor === 'red' ? 'text-red-400' : fighterColor === 'orange' ? 'text-orange-400' : 'text-amber-300';
+
+  const spReady = energy >= SP_COST;
+  const tfReady = energy >= TRANSFORM_THRESHOLD && !transformed;
+  const ultReady = energy >= ULT_COST;
+
+  const spClass = spReady
+    ? fighterColor === 'red'
+      ? 'border-rose-300 bg-rose-600/60 text-white shadow-[0_0_16px_rgba(244,63,94,0.72)]'
+      : fighterColor === 'orange'
+      ? 'border-orange-200 bg-orange-500/65 text-white shadow-[0_0_16px_rgba(249,115,22,0.75)]'
+      : 'border-sky-200 bg-sky-500/60 text-white shadow-[0_0_16px_rgba(56,189,248,0.75)]'
+    : 'border-white/25 bg-black/42 text-white/45';
+
+  const tfClass = transformed
+    ? 'border-white/75 bg-white/22 text-white shadow-[0_0_14px_rgba(255,255,255,0.45)]'
+    : tfReady
+    ? 'border-amber-200 bg-amber-500/65 text-slate-950 shadow-[0_0_18px_rgba(251,191,36,0.8)]'
+    : 'border-white/25 bg-black/42 text-white/45';
+
+  const ultClass = ultReady
+    ? fighterColor === 'red'
+      ? 'border-white bg-gradient-to-br from-rose-500 via-red-600 to-amber-400 text-white shadow-[0_0_24px_rgba(255,46,76,0.98)] animate-pulse'
+      : fighterColor === 'orange'
+      ? 'border-white bg-gradient-to-br from-amber-300 via-orange-500 to-red-600 text-white shadow-[0_0_24px_rgba(251,146,60,0.98)] animate-pulse'
+      : 'border-white bg-gradient-to-br from-yellow-200 via-amber-400 to-sky-400 text-slate-950 shadow-[0_0_24px_rgba(253,224,71,0.98)] animate-pulse'
+    : 'border-white/25 bg-black/42 text-white/40';
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex items-end justify-between px-[3.5%] pb-[5%]">
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex items-end justify-between px-[3.5%] pb-[4.5%]">
       {/* LEFT: Generous hit zone around classic virtual joystick so dragging down never leaves edge */}
       <div
         ref={stickZoneRef}
@@ -285,22 +340,21 @@ export function TouchControls({
             stickActive ? 'border-white/45 bg-black/42' : 'border-white/28 bg-black/32'
           }`}
         >
-          {/* Directional arrows light up clearly for instant feedback */}
           <span className={`absolute top-1.5 text-[11px] font-bold transition-opacity ${activeDirs.up ? `${dirColor} opacity-100 scale-125` : 'text-white/40'}`}>▲</span>
           <span className={`absolute bottom-1.5 text-[11px] font-bold transition-opacity ${activeDirs.down ? `${dirColor} opacity-100 scale-125` : 'text-white/40'}`}>▼</span>
           <span className={`absolute left-2 text-[11px] font-bold transition-opacity ${activeDirs.left ? `${dirColor} opacity-100 scale-125` : 'text-white/40'}`}>◀</span>
           <span className={`absolute right-2 text-[11px] font-bold transition-opacity ${activeDirs.right ? `${dirColor} opacity-100 scale-125` : 'text-white/40'}`}>▶</span>
 
-          {/* Inner guide ring */}
           <div className="h-11 w-11 rounded-full border border-white/16 sm:h-12 sm:w-12" />
 
-          {/* Draggable Thumb Knob (updated via direct DOM transform for zero re-render reset) */}
           <div
             ref={stickKnobRef}
             className={`absolute h-12 w-12 rounded-full border-2 shadow-[0_4px_14px_rgba(0,0,0,0.68)] will-change-transform sm:h-14 sm:w-14 ${
               stickActive
                 ? fighterColor === 'red'
                   ? 'border-red-400/95 bg-red-500/50'
+                  : fighterColor === 'orange'
+                  ? 'border-orange-400/95 bg-orange-500/50'
                   : 'border-amber-300/95 bg-amber-400/50'
                 : 'border-white/60 bg-white/25'
             }`}
@@ -308,15 +362,50 @@ export function TouchControls({
         </div>
       </div>
 
-      {/* RIGHT: Classic KOF 4-Button Arc (A, B, C, D) */}
-      <div className="pointer-events-auto relative h-[126px] w-[148px] touch-none sm:h-[146px] sm:w-[172px]">
+      {/* RIGHT: SP / TF / ULT curved arc above classic KOF A / B / C / D */}
+      <div className="pointer-events-auto relative h-[182px] w-[166px] touch-none sm:h-[208px] sm:w-[192px]">
+        {/* Curved Special Arc (top row) */}
+        <button
+          ref={(el) => {
+            btnRefs.current.sp = el;
+          }}
+          type="button"
+          aria-label="Poder Especial (25%)"
+          className={`absolute left-0 top-[26px] flex h-[40px] w-[40px] cursor-pointer touch-none items-center justify-center rounded-full border-2 font-display text-[13px] font-extrabold tracking-wide backdrop-blur-[2px] transition-all duration-100 sm:top-[28px] sm:h-[46px] sm:w-[46px] sm:text-sm ${spClass} ${activeScale('sp')}`}
+        >
+          SP
+        </button>
+
+        <button
+          ref={(el) => {
+            btnRefs.current.transform = el;
+          }}
+          type="button"
+          aria-label="Transformación (50%)"
+          className={`absolute left-[50px] top-[4px] flex h-[40px] w-[40px] cursor-pointer touch-none items-center justify-center rounded-full border-2 font-display text-[13px] font-extrabold tracking-wide backdrop-blur-[2px] transition-all duration-100 sm:left-[58px] sm:top-[2px] sm:h-[46px] sm:w-[46px] sm:text-sm ${tfClass} ${activeScale('transform')}`}
+        >
+          TF
+        </button>
+
+        <button
+          ref={(el) => {
+            btnRefs.current.ult = el;
+          }}
+          type="button"
+          aria-label="Movimiento Ultimate (100%)"
+          className={`absolute right-[10px] top-0 flex h-[42px] w-[42px] cursor-pointer touch-none items-center justify-center rounded-full border-2 font-display text-[13px] font-extrabold tracking-wide backdrop-blur-[2px] transition-all duration-100 sm:right-[12px] sm:top-[-2px] sm:h-[48px] sm:w-[48px] sm:text-sm ${ultClass} ${activeScale('ult')}`}
+        >
+          ULT
+        </button>
+
+        {/* Classic KOF 4-Button Arc (A, B, C, D) */}
         <button
           ref={(el) => {
             btnRefs.current.c = el;
           }}
           type="button"
           aria-label="Patada débil"
-          className={`absolute bottom-0 left-0 flex h-[54px] w-[54px] cursor-pointer touch-none items-center justify-center rounded-full border-2 font-display text-2xl font-extrabold shadow-[0_4px_16px_rgba(0,0,0,0.5)] backdrop-blur-[2px] transition-transform duration-75 sm:h-[62px] sm:w-[62px] sm:text-3xl ${weakStyle} ${activeScale('c')}`}
+          className={`absolute bottom-0 left-[12px] flex h-[54px] w-[54px] cursor-pointer touch-none items-center justify-center rounded-full border-2 font-display text-2xl font-extrabold shadow-[0_4px_16px_rgba(0,0,0,0.5)] backdrop-blur-[2px] transition-transform duration-75 sm:left-[14px] sm:h-[62px] sm:w-[62px] sm:text-3xl ${weakStyle} ${activeScale('c')}`}
         >
           C
         </button>
@@ -338,7 +427,7 @@ export function TouchControls({
           }}
           type="button"
           aria-label="Puño débil"
-          className={`absolute left-3.5 top-1 flex h-[54px] w-[54px] cursor-pointer touch-none items-center justify-center rounded-full border-2 font-display text-2xl font-extrabold shadow-[0_4px_16px_rgba(0,0,0,0.5)] backdrop-blur-[2px] transition-transform duration-75 sm:left-4 sm:top-1 sm:h-[62px] sm:w-[62px] sm:text-3xl ${weakStyle} ${activeScale('a')}`}
+          className={`absolute bottom-[60px] left-[28px] flex h-[54px] w-[54px] cursor-pointer touch-none items-center justify-center rounded-full border-2 font-display text-2xl font-extrabold shadow-[0_4px_16px_rgba(0,0,0,0.5)] backdrop-blur-[2px] transition-transform duration-75 sm:bottom-[68px] sm:left-[32px] sm:h-[62px] sm:w-[62px] sm:text-3xl ${weakStyle} ${activeScale('a')}`}
         >
           A
         </button>
@@ -349,7 +438,7 @@ export function TouchControls({
           }}
           type="button"
           aria-label="Puño fuerte"
-          className={`absolute right-2.5 top-[-2px] flex h-[58px] w-[58px] cursor-pointer touch-none items-center justify-center rounded-full border-2 font-display text-2xl font-extrabold shadow-[0_4px_18px_rgba(0,0,0,0.55)] backdrop-blur-[2px] transition-transform duration-75 sm:right-3 sm:h-[66px] sm:w-[66px] sm:text-3xl ${strongStyle} ${activeScale('b')}`}
+          className={`absolute bottom-[74px] right-[12px] flex h-[58px] w-[58px] cursor-pointer touch-none items-center justify-center rounded-full border-2 font-display text-2xl font-extrabold shadow-[0_4px_18px_rgba(0,0,0,0.55)] backdrop-blur-[2px] transition-transform duration-75 sm:bottom-[84px] sm:right-[14px] sm:h-[66px] sm:w-[66px] sm:text-3xl ${strongStyle} ${activeScale('b')}`}
         >
           B
         </button>

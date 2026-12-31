@@ -14,6 +14,8 @@ export type FighterAction =
   | 'attack_b'
   | 'attack_c'
   | 'attack_d'
+  | 'attack_sp'
+  | 'attack_ult'
   | 'transform'
   | 'hitstun'
   | 'blockstun';
@@ -33,6 +35,8 @@ export interface FighterProfile {
   name: string;
   title: string;
   awakenedTitle: string;
+  spName: string;
+  ultName: string;
   specialty: string;
   portraitUrl: string;
   portraitCropClass: string;
@@ -58,6 +62,8 @@ export const FIGHTER_PROFILES: Record<FighterId, FighterProfile> = {
     name: 'NIGHTFALL',
     title: 'Sombra Urbana',
     awakenedTitle: 'Bestia de Sombra',
+    spName: 'Tajo Sombrío',
+    ultName: 'Eclipse Total',
     specialty: 'Daño oscuro y velocidad',
     portraitUrl: '/assets/aistudio/Screenshot_2026-12-31-12-40-10-184_com.google.android.apps.photos_3c4eeebd.jpg',
     portraitCropClass: 'object-cover object-center scale-[1.55]',
@@ -81,6 +87,8 @@ export const FIGHTER_PROFILES: Record<FighterId, FighterProfile> = {
     name: 'DAYBREAK',
     title: 'Caballero de Luz',
     awakenedTitle: 'Alba Despertada',
+    spName: 'Lanza Solar',
+    ultName: 'Juicio Celestial',
     specialty: 'Espada de luz y alcance',
     portraitUrl: '/assets/aistudio/1798742209412_c825527a.jpg',
     portraitCropClass: 'object-cover object-top scale-[1.08]',
@@ -104,6 +112,8 @@ export const FIGHTER_PROFILES: Record<FighterId, FighterProfile> = {
     name: 'SCARLET',
     title: 'Llama Carmesí',
     awakenedTitle: 'Kitsune de 9 Colas',
+    spName: 'Bola Kitsunebi',
+    ultName: 'Danza de las Nueve Colas',
     specialty: 'Fuego místico y agilidad',
     portraitUrl: '/assets/aistudio/1798744922043_c02b8b9d.jpg',
     portraitCropClass: 'object-cover object-[50%_14%] scale-[1.28]',
@@ -468,6 +478,41 @@ export interface FloatingNumber {
   maxLife: number;
 }
 
+export interface Projectile {
+  id: number;
+  ownerSide: 'p1' | 'p2';
+  fighterId: FighterId;
+  x: number;
+  y: number;
+  vx: number;
+  w: number;
+  h: number;
+  facing: 1 | -1;
+  damage: number;
+  chipDamage: number;
+  hitstun: number;
+  blockstun: number;
+  hitstop: number;
+  knockbackX: number;
+  knockbackY: number;
+  transformed: boolean;
+  life: number;
+  maxLife: number;
+}
+
+export interface UltimateSequence {
+  active: boolean;
+  attackerSide: 'p1' | 'p2';
+  fighterId: FighterId;
+  timer: number;
+  duration: number;
+  targetX: number;
+  targetY: number;
+  hitsDone: number;
+  slashMarks: Array<{ x: number; y: number; angle: number; length: number; life: number }>;
+  pillars: Array<{ x: number; width: number; life: number; maxLife: number; colorA: string; colorB: string; isSword?: boolean }>;
+}
+
 export interface InputState {
   left: boolean;
   right: boolean;
@@ -477,7 +522,9 @@ export interface InputState {
   b: boolean;
   c: boolean;
   d: boolean;
+  sp: boolean;
   transform: boolean;
+  ult: boolean;
 }
 
 export interface HudSnapshot {
@@ -505,6 +552,7 @@ export interface HudSnapshot {
     blocking: boolean;
   };
   rivalMode: RivalMode;
+  infiniteEnergy: boolean;
   muted: boolean;
   banner: {
     text: string;
@@ -520,4 +568,6 @@ export const GROUND_Y = 598;
 export const STAGE_MIN_X = 96;
 export const STAGE_MAX_X = WORLD_WIDTH - 96;
 export const GRAVITY = 1980;
+export const SP_COST = 25;
 export const TRANSFORM_THRESHOLD = 50;
+export const ULT_COST = 100;
