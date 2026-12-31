@@ -90,12 +90,14 @@ function getActiveHitbox(f: FighterState): Rect | null {
   const reachMult =
     f.transformed && f.id === 'daybreak' && (f.attackKind === 'b' || f.attackKind === 'd')
       ? 1.24
+      : f.transformed && f.id === 'scarlet'
+      ? 1.18
       : f.transformed
       ? 1.1
       : 1.0;
 
   const w = spec.box.w * FIGHTER_SCALE * reachMult;
-  const h = spec.box.h * FIGHTER_SCALE * (f.transformed && f.id === 'daybreak' ? 1.1 : 1.0);
+  const h = spec.box.h * FIGHTER_SCALE * (f.transformed && (f.id === 'daybreak' || f.id === 'scarlet') ? 1.12 : 1.0);
   const offsetX = spec.box.offsetX * FIGHTER_SCALE;
   const offsetY = spec.box.offsetY * FIGHTER_SCALE;
 
@@ -218,11 +220,12 @@ export class FightingEngine {
     this.hitstopTimer = 0;
   }
 
-  public startTraining(playerId: FighterId): void {
-    const rivalId: FighterId = playerId === 'nightfall' ? 'daybreak' : 'nightfall';
+  public startTraining(playerId: FighterId, rivalId?: FighterId): void {
+    const resolvedRival: FighterId =
+      rivalId ?? (playerId === 'nightfall' ? 'daybreak' : playerId === 'daybreak' ? 'nightfall' : 'nightfall');
     this.mode = 'TRAINING';
     this.p1 = createFighter(playerId, 'p1', 390, 1, 60);
-    this.p2 = createFighter(rivalId, 'p2', 890, -1, 50);
+    this.p2 = createFighter(resolvedRival, 'p2', 890, -1, 50);
     this.particles = [];
     this.floatingNumbers = [];
     this.p1Input = createEmptyInput();
@@ -233,7 +236,9 @@ export class FightingEngine {
     this.screenShake = 0;
     this.screenFlash = 0;
     this.zoomPulse = 0;
-    this.showBanner('ENTRENAMIENTO', 'A/B Puños · C/D Patadas', playerId === 'nightfall' ? '#ff3b5c' : '#fde047', 1.45);
+    const bannerColor =
+      playerId === 'nightfall' ? '#ff3b5c' : playerId === 'scarlet' ? '#fb923c' : '#fde047';
+    this.showBanner('ENTRENAMIENTO', 'A/B Puños · C/D Patadas', bannerColor, 1.45);
     this.emitHud();
   }
 
@@ -469,7 +474,8 @@ export class FightingEngine {
       }
       if (f.energy <= 0) {
         f.transformed = false;
-        this.spawnBurst(f.x, f.y - 110, f.id === 'nightfall' ? '#dc2626' : '#fde047', 12, 'shard');
+        const fadeColor = f.id === 'nightfall' ? '#dc2626' : f.id === 'scarlet' ? '#f97316' : '#fde047';
+        this.spawnBurst(f.x, f.y - 110, fadeColor, 12, 'shard');
       }
     }
 
@@ -536,7 +542,14 @@ export class FightingEngine {
         f.actionTime = 0;
       }
     } else {
-      const speedMult = f.transformed && f.id === 'nightfall' ? 1.28 : f.transformed ? 1.08 : 1.0;
+      const speedMult =
+        f.transformed && f.id === 'nightfall'
+          ? 1.28
+          : f.transformed && f.id === 'scarlet'
+          ? 1.22
+          : f.transformed
+          ? 1.08
+          : 1.0;
       const moveX = (input.right ? 1 : 0) - (input.left ? 1 : 0);
       const holdingBack = (f.facing === 1 && input.left) || (f.facing === -1 && input.right);
 
@@ -635,14 +648,17 @@ export class FightingEngine {
 
     this.hitstopTimer = 0.3;
     this.screenFlash = 0.92;
-    this.screenFlashColor = f.id === 'nightfall' ? '#ff2e4c' : '#fef08a';
+    this.screenFlashColor =
+      f.id === 'nightfall' ? '#ff2e4c' : f.id === 'scarlet' ? '#fb923c' : '#fef08a';
     this.screenShake = 18;
     this.zoomPulse = 1;
 
     soundEngine.playTransform(f.id === 'daybreak');
 
     const title = FIGHTER_PROFILES[f.id].awakenedTitle;
-    this.showBanner('DESPERTAR', `${FIGHTER_PROFILES[f.id].name} · ${title}`, f.id === 'nightfall' ? '#ff3b5c' : '#fde047', 1.45);
+    const bannerColor =
+      f.id === 'nightfall' ? '#ff3b5c' : f.id === 'scarlet' ? '#fb923c' : '#fde047';
+    this.showBanner('DESPERTAR', `${FIGHTER_PROFILES[f.id].name} · ${title}`, bannerColor, 1.45);
 
     this.particles.push({
       x: f.x,
@@ -653,15 +669,21 @@ export class FightingEngine {
       alpha: 0.95,
       life: 0,
       maxLife: 0.48,
-      color: f.id === 'nightfall' ? '#ff2e4c' : '#fde047',
+      color: bannerColor,
       shape: 'ring',
       rotation: 0,
       vRot: 0,
       gravity: 0,
       strokeWidth: 9,
     });
-    this.spawnBurst(f.x, f.y - 118, f.id === 'nightfall' ? '#ff2e4c' : '#fde047', 26, f.id === 'daybreak' ? 'feather' : 'shard');
-    this.spawnBurst(f.x, f.y - 118, f.id === 'nightfall' ? '#0b0408' : '#38bdf8', 18, 'spark');
+    if (f.id === 'scarlet') {
+      this.spawnBurst(f.x, f.y - 118, '#f97316', 24, 'spark');
+      this.spawnBurst(f.x, f.y - 118, '#fbbf24', 18, 'shard');
+      this.spawnBurst(f.x, f.y - 118, '#bae6fd', 12, 'spark');
+    } else {
+      this.spawnBurst(f.x, f.y - 118, f.id === 'nightfall' ? '#ff2e4c' : '#fde047', 26, f.id === 'daybreak' ? 'feather' : 'shard');
+      this.spawnBurst(f.x, f.y - 118, f.id === 'nightfall' ? '#0b0408' : '#38bdf8', 18, 'spark');
+    }
     this.emitHud();
   }
 
@@ -688,7 +710,7 @@ export class FightingEngine {
     attacker.attackHasHit = true;
     const spec = ATTACK_DATA[attacker.id][attacker.attackKind];
     const mult = attacker.transformed
-      ? attacker.id === 'daybreak'
+      ? attacker.id === 'daybreak' || attacker.id === 'scarlet'
         ? 1.3
         : 1.25
       : 1.0;
@@ -793,8 +815,10 @@ export class FightingEngine {
     this.screenShake = strength === 'light' ? 5 : strength === 'kick' ? 8 : 16;
     soundEngine.playHit(strength, attacker.id === 'daybreak');
 
-    const hitColor = attacker.id === 'nightfall' ? '#ff3b5c' : '#fde047';
-    const secondaryHit = attacker.id === 'nightfall' ? '#ffffff' : '#38bdf8';
+    const hitColor =
+      attacker.id === 'nightfall' ? '#ff3b5c' : attacker.id === 'scarlet' ? '#fb923c' : '#fde047';
+    const secondaryHit =
+      attacker.id === 'nightfall' ? '#ffffff' : attacker.id === 'scarlet' ? '#fde047' : '#38bdf8';
 
     this.particles.push({
       x: impactX,
@@ -813,7 +837,16 @@ export class FightingEngine {
       strokeWidth: strength === 'heavy' ? 6 : 3,
     });
     this.spawnBurst(impactX, impactY, hitColor, strength === 'heavy' ? 18 : 9, 'spark');
-    this.spawnBurst(impactX, impactY, secondaryHit, strength === 'heavy' ? 10 : 4, attacker.id === 'daybreak' ? 'feather' : 'shard');
+    this.spawnBurst(
+      impactX,
+      impactY,
+      secondaryHit,
+      strength === 'heavy' ? 10 : 4,
+      attacker.id === 'daybreak' ? 'feather' : attacker.id === 'scarlet' ? 'spark' : 'shard'
+    );
+    if (attacker.id === 'scarlet' && attacker.transformed) {
+      this.spawnBurst(impactX, impactY, '#bae6fd', strength === 'heavy' ? 8 : 3, 'shard');
+    }
 
     this.floatingNumbers.push({
       x: impactX + (Math.random() - 0.5) * 26,
@@ -851,20 +884,34 @@ export class FightingEngine {
 
   private spawnAuraParticle(f: FighterState): void {
     const isLight = f.id === 'daybreak';
+    const isFire = f.id === 'scarlet';
+    const color = isLight
+      ? Math.random() < 0.5
+        ? '#fef08a'
+        : '#38bdf8'
+      : isFire
+      ? Math.random() < 0.5
+        ? '#f97316'
+        : Math.random() < 0.72
+        ? '#fbbf24'
+        : '#bae6fd'
+      : Math.random() < 0.65
+      ? '#ff2e4c'
+      : '#18060c';
     this.particles.push({
-      x: f.x + (Math.random() - 0.5) * 86,
-      y: f.y - 14 - Math.random() * 120,
-      vx: (Math.random() - 0.5) * 55,
-      vy: -(90 + Math.random() * 140),
-      size: isLight ? 4 + Math.random() * 4 : 5 + Math.random() * 6,
-      alpha: 0.85,
+      x: f.x + (Math.random() - 0.5) * 92,
+      y: f.y - 14 - Math.random() * 126,
+      vx: (Math.random() - 0.5) * 58,
+      vy: -(95 + Math.random() * 150),
+      size: isLight ? 4 + Math.random() * 4 : isFire ? 4.5 + Math.random() * 5 : 5 + Math.random() * 6,
+      alpha: 0.88,
       life: 0,
-      maxLife: 0.45 + Math.random() * 0.25,
-      color: isLight ? (Math.random() < 0.5 ? '#fef08a' : '#38bdf8') : (Math.random() < 0.65 ? '#ff2e4c' : '#18060c'),
-      shape: isLight ? 'feather' : 'smoke',
+      maxLife: 0.44 + Math.random() * 0.26,
+      color,
+      shape: isLight ? 'feather' : isFire ? 'spark' : 'smoke',
       rotation: Math.random() * Math.PI * 2,
-      vRot: (Math.random() - 0.5) * 4,
-      gravity: -35,
+      vRot: (Math.random() - 0.5) * 5,
+      gravity: -40,
     });
   }
 

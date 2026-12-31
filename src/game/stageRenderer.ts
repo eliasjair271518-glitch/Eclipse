@@ -1,149 +1,191 @@
-import { GROUND_Y, WORLD_HEIGHT, WORLD_WIDTH, FighterId } from './types';
+import { FighterId, GROUND_Y, WORLD_HEIGHT, WORLD_WIDTH } from './types';
 
-interface AmbientMote {
+interface AshParticle {
   x: number;
   y: number;
   vx: number;
   vy: number;
   size: number;
   phase: number;
-  side: 'left' | 'right';
+  ember: boolean;
 }
 
-const motes: AmbientMote[] = [];
-for (let i = 0; i < 42; i++) {
-  const side = i < 21 ? 'left' : 'right';
-  motes.push({
-    x: side === 'left' ? Math.random() * (WORLD_WIDTH * 0.62) : WORLD_WIDTH * 0.38 + Math.random() * (WORLD_WIDTH * 0.62),
-    y: Math.random() * (GROUND_Y - 10),
-    vx: side === 'left' ? -8 + Math.random() * 18 : -16 + Math.random() * 12,
-    vy: side === 'left' ? -(16 + Math.random() * 28) : 10 + Math.random() * 18,
-    size: 2 + Math.random() * 3.5,
+const ashParticles: AshParticle[] = [];
+for (let i = 0; i < 48; i++) {
+  ashParticles.push({
+    x: Math.random() * WORLD_WIDTH,
+    y: Math.random() * GROUND_Y,
+    vx: -28 + Math.random() * 22,
+    vy: i % 3 === 0 ? -(22 + Math.random() * 34) : 14 + Math.random() * 26,
+    size: 1.8 + Math.random() * 3.4,
     phase: Math.random() * Math.PI * 2,
-    side,
+    ember: i % 3 === 0,
   });
 }
 
-function drawMarbleColumn(
+function drawBrokenPillar(
   ctx: CanvasRenderingContext2D,
   x: number,
   topY: number,
   bottomY: number,
   w: number,
-  broken: boolean,
-  alpha: number
+  tilt: number,
+  cracksSeed: number
 ): void {
   ctx.save();
-  ctx.globalAlpha = alpha;
+  ctx.translate(x, bottomY);
+  ctx.rotate(tilt);
+
   const h = bottomY - topY;
-  const grad = ctx.createLinearGradient(x - w / 2, topY, x + w / 2, topY);
-  grad.addColorStop(0, '#5a5042');
-  grad.addColorStop(0.28, '#d4c3a1');
-  grad.addColorStop(0.55, '#ede2c8');
-  grad.addColorStop(0.82, '#9a8970');
-  grad.addColorStop(1, '#3b3329');
+  const grad = ctx.createLinearGradient(-w / 2, -h, w / 2, 0);
+  grad.addColorStop(0, '#2a2220');
+  grad.addColorStop(0.35, '#59483e');
+  grad.addColorStop(0.68, '#7a6354');
+  grad.addColorStop(1, '#261e1c');
 
   ctx.fillStyle = grad;
+  ctx.strokeStyle = '#141010';
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
-  if (broken) {
-    ctx.moveTo(x - w / 2, bottomY);
-    ctx.lineTo(x - w / 2, topY + 26);
-    ctx.lineTo(x - w * 0.2, topY + 8);
-    ctx.lineTo(x + w * 0.1, topY + 34);
-    ctx.lineTo(x + w * 0.38, topY + 12);
-    ctx.lineTo(x + w / 2, topY + 24);
-    ctx.lineTo(x + w / 2, bottomY);
-  } else {
-    ctx.rect(x - w / 2, topY, w, h);
-  }
+  ctx.moveTo(-w / 2, 0);
+  ctx.lineTo(-w / 2, -h + 26);
+  ctx.lineTo(-w * 0.24, -h + 4);
+  ctx.lineTo(w * 0.04, -h + 34);
+  ctx.lineTo(w * 0.28, -h + 10);
+  ctx.lineTo(w / 2, -h + 28);
+  ctx.lineTo(w / 2, 0);
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
 
-  // Vertical fluting lines
-  ctx.strokeStyle = 'rgba(42, 34, 24, 0.28)';
-  ctx.lineWidth = 1.5;
-  for (let i = -2; i <= 2; i++) {
-    const fx = x + (i * w) / 7;
-    const fTop = broken ? topY + 28 + Math.abs(i) * 4 : topY + 12;
+  // Warm dusk rim highlight facing arena center
+  ctx.fillStyle = 'rgba(251, 146, 60, 0.28)';
+  ctx.fillRect(w / 2 - 5, -h + 30, 4, h - 30);
+
+  // Fluting lines
+  ctx.strokeStyle = 'rgba(18, 12, 12, 0.38)';
+  ctx.lineWidth = 1.6;
+  for (let i = -1; i <= 1; i++) {
+    const fx = (i * w) / 4.2;
     ctx.beginPath();
-    ctx.moveTo(fx, fTop);
-    ctx.lineTo(fx, bottomY - 12);
+    ctx.moveTo(fx, -h + 36);
+    ctx.lineTo(fx, -12);
     ctx.stroke();
   }
 
-  // Capital if not broken
-  if (!broken) {
-    ctx.fillStyle = '#d8c7a3';
-    ctx.fillRect(x - w * 0.68, topY - 14, w * 1.36, 15);
-    ctx.fillStyle = '#8b795f';
-    ctx.fillRect(x - w * 0.58, topY + 1, w * 1.16, 7);
-  }
+  // Jagged diagonal crack
+  const cy = -h * (0.35 + (cracksSeed % 3) * 0.14);
+  ctx.strokeStyle = '#140f0e';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.42, cy - 12);
+  ctx.lineTo(-w * 0.12, cy + 4);
+  ctx.lineTo(w * 0.16, cy - 6);
+  ctx.lineTo(w * 0.38, cy + 16);
+  ctx.stroke();
 
-  // Base plinth
-  ctx.fillStyle = '#8f7e64';
-  ctx.fillRect(x - w * 0.62, bottomY - 16, w * 1.24, 16);
-  ctx.fillStyle = '#4f4435';
-  ctx.fillRect(x - w * 0.72, bottomY - 6, w * 1.44, 6);
+  // Cracked stone base plinth
+  ctx.fillStyle = '#3b302b';
+  ctx.fillRect(-w * 0.62, -16, w * 1.24, 16);
+  ctx.strokeRect(-w * 0.62, -16, w * 1.24, 16);
+
   ctx.restore();
 }
 
-function drawFloatingCrystal(
+function drawRubbleMound(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   scale: number,
+  flip: number
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale * flip, scale);
+
+  const chunks = [
+    { pts: [[-58, 0], [-42, -26], [-12, -32], [14, -18], [46, 0]], fill: '#2c2422' },
+    { pts: [[-26, 0], [-18, -42], [16, -48], [38, -22], [54, 0]], fill: '#3d312c' },
+    { pts: [[18, 0], [32, -22], [56, -16], [70, 0]], fill: '#221c1b' },
+  ];
+
+  for (const c of chunks) {
+    ctx.fillStyle = c.fill;
+    ctx.strokeStyle = '#120e0d';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    c.pts.forEach(([px, py], idx) => {
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Rim highlight on top edge
+    ctx.strokeStyle = 'rgba(253, 186, 116, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(c.pts[1][0], c.pts[1][1]);
+    ctx.lineTo(c.pts[2][0], c.pts[2][1]);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawTornBanner(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  h: number,
+  color: string,
+  trim: string,
   time: number,
   phase: number
 ): void {
-  const bob = Math.sin(time * 1.7 + phase) * 9;
+  const sway1 = Math.sin(time * 2.7 + phase) * 14;
+  const sway2 = Math.sin(time * 3.5 + phase + 0.8) * 24;
+
   ctx.save();
-  ctx.translate(x, y + bob);
-  ctx.scale(scale, scale);
-
-  // Outer aura
-  const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, 46);
-  aura.addColorStop(0, 'rgba(255, 244, 196, 0.55)');
-  aura.addColorStop(0.45, 'rgba(56, 189, 248, 0.22)');
-  aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
-  ctx.fillStyle = aura;
+  // Bent iron pole
+  ctx.strokeStyle = '#292524';
+  ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.arc(0, 0, 46, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Diamond body
-  ctx.beginPath();
-  ctx.moveTo(0, -34);
-  ctx.lineTo(14, -4);
-  ctx.lineTo(0, 34);
-  ctx.lineTo(-14, -4);
-  ctx.closePath();
-  const bodyGrad = ctx.createLinearGradient(-14, -34, 14, 34);
-  bodyGrad.addColorStop(0, '#fffdf0');
-  bodyGrad.addColorStop(0.45, '#fde68a');
-  bodyGrad.addColorStop(1, '#7dd3fc');
-  ctx.fillStyle = bodyGrad;
-  ctx.fill();
-
-  // Facets
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-  ctx.beginPath();
-  ctx.moveTo(0, -34);
-  ctx.lineTo(14, -4);
-  ctx.lineTo(0, 4);
-  ctx.lineTo(-5, -8);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(0, -34);
-  ctx.lineTo(14, -4);
-  ctx.lineTo(0, 34);
-  ctx.lineTo(-14, -4);
-  ctx.closePath();
+  ctx.moveTo(x, y + 60);
+  ctx.lineTo(x + 6, y - h);
   ctx.stroke();
 
+  // Crossbar
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(x - 12, y - h + 6);
+  ctx.lineTo(x + 28, y - h + 10);
+  ctx.stroke();
+
+  // Fluttering tattered fabric
+  ctx.fillStyle = color;
+  ctx.strokeStyle = '#120d0d';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(x - 8, y - h + 8);
+  ctx.lineTo(x + 24, y - h + 11);
+  ctx.quadraticCurveTo(x + 26 + sway1, y - h + 58, x + 22 + sway2, y - h + 108);
+  ctx.lineTo(x + 12 + sway2 * 0.9, y - h + 92);
+  ctx.lineTo(x + 4 + sway2 * 1.05, y - h + 118);
+  ctx.lineTo(x - 6 + sway1, y - h + 84);
+  ctx.quadraticCurveTo(x - 10 + sway1 * 0.5, y - h + 46, x - 8, y - h + 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Trim stripe
+  ctx.strokeStyle = trim;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x + 8, y - h + 12);
+  ctx.quadraticCurveTo(x + 10 + sway1, y - h + 52, x + 8 + sway2 * 0.85, y - h + 88);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -153,252 +195,260 @@ export function renderStage(
   cameraFocusX: number,
   awakeningGlow: { active: boolean; side: FighterId | null; strength: number }
 ): void {
-  const parallax = (cameraFocusX - WORLD_WIDTH / 2) * 0.14;
+  const p = (cameraFocusX - WORLD_WIDTH / 2) * 0.14;
 
-  // 1. Blended sky gradient: Crimson Night City (left) -> Deep Eclipse -> Celestial Dawn Gold (right)
-  const skyGrad = ctx.createLinearGradient(0, 0, WORLD_WIDTH, GROUND_Y);
-  skyGrad.addColorStop(0, '#100409');
-  skyGrad.addColorStop(0.32, '#2d0b16');
-  skyGrad.addColorStop(0.5, '#191426');
-  skyGrad.addColorStop(0.72, '#3d3142');
-  skyGrad.addColorStop(1, '#6b5333');
+  // 1. Stormy fiery twilight sky above the destroyed combat arena
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+  skyGrad.addColorStop(0, '#100c18');
+  skyGrad.addColorStop(0.28, '#261a24');
+  skyGrad.addColorStop(0.58, '#542c24');
+  skyGrad.addColorStop(0.84, '#9a4629');
+  skyGrad.addColorStop(1, '#d97736');
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, WORLD_WIDTH, GROUND_Y + 20);
 
-  // Subtle vertical atmospheric wash on each half
-  const leftMist = ctx.createRadialGradient(WORLD_WIDTH * 0.16 - parallax * 0.4, GROUND_Y - 120, 40, WORLD_WIDTH * 0.18, GROUND_Y - 80, 520);
-  leftMist.addColorStop(0, 'rgba(220, 38, 38, 0.32)');
-  leftMist.addColorStop(0.55, 'rgba(127, 29, 29, 0.14)');
-  leftMist.addColorStop(1, 'rgba(15, 5, 10, 0)');
-  ctx.fillStyle = leftMist;
+  // Glowing horizon battle haze
+  const hazeGrad = ctx.createRadialGradient(WORLD_WIDTH * 0.5 - p * 0.25, GROUND_Y - 60, 40, WORLD_WIDTH * 0.5 - p * 0.25, GROUND_Y - 40, 680);
+  hazeGrad.addColorStop(0, 'rgba(253, 186, 116, 0.52)');
+  hazeGrad.addColorStop(0.45, 'rgba(220, 38, 38, 0.22)');
+  hazeGrad.addColorStop(1, 'rgba(15, 10, 18, 0)');
+  ctx.fillStyle = hazeGrad;
   ctx.fillRect(0, 0, WORLD_WIDTH, GROUND_Y);
 
-  const rightRays = ctx.createRadialGradient(WORLD_WIDTH * 0.84 - parallax * 0.4, 80, 30, WORLD_WIDTH * 0.8, 120, 600);
-  rightRays.addColorStop(0, 'rgba(253, 224, 71, 0.36)');
-  rightRays.addColorStop(0.45, 'rgba(251, 191, 36, 0.16)');
-  rightRays.addColorStop(1, 'rgba(251, 191, 36, 0)');
-  ctx.fillStyle = rightRays;
-  ctx.fillRect(0, 0, WORLD_WIDTH, GROUND_Y);
-
-  // Stars on left dark half
+  // Drifting smoky storm clouds
   ctx.save();
-  for (let i = 0; i < 42; i++) {
-    const sx = ((i * 97.3) % (WORLD_WIDTH * 0.7)) - parallax * 0.15;
-    const sy = (i * 53.7) % (GROUND_Y * 0.56);
-    const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(time * 2.1 + i * 1.7));
-    ctx.fillStyle = i % 5 === 0 ? `rgba(254, 202, 202, ${twinkle})` : `rgba(226, 232, 240, ${twinkle * 0.7})`;
-    ctx.fillRect(sx, sy, i % 6 === 0 ? 2.5 : 1.5, i % 6 === 0 ? 2.5 : 1.5);
+  const clouds = [
+    { x: 180, y: 120, rx: 240, ry: 46, spd: 9, a: 0.48 },
+    { x: 640, y: 95, rx: 310, ry: 54, spd: 12, a: 0.42 },
+    { x: 1080, y: 145, rx: 260, ry: 48, spd: 8, a: 0.46 },
+    { x: 420, y: 210, rx: 220, ry: 34, spd: 15, a: 0.3 },
+    { x: 890, y: 230, rx: 240, ry: 38, spd: 11, a: 0.32 },
+  ];
+  for (const c of clouds) {
+    const cx = ((c.x + time * c.spd) % (WORLD_WIDTH + 520)) - 260 - p * 0.2;
+    const cg = ctx.createRadialGradient(cx, c.y, 12, cx, c.y, c.rx);
+    cg.addColorStop(0, `rgba(28, 19, 24, ${c.a})`);
+    cg.addColorStop(0.65, `rgba(42, 24, 24, ${c.a * 0.55})`);
+    cg.addColorStop(1, 'rgba(42, 24, 24, 0)');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.ellipse(cx, c.y, c.rx, c.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 
-  // Diagonal celestial sunbeams (right side)
+  // Volumetric sun/fire shafts piercing through the breached colosseum gap
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
-  for (let i = 0; i < 4; i++) {
-    const rx = WORLD_WIDTH * (0.64 + i * 0.095) - parallax * 0.3;
-    const rayGrad = ctx.createLinearGradient(rx + 120, 0, rx - 180, GROUND_Y);
-    rayGrad.addColorStop(0, `rgba(254, 243, 199, ${0.14 - i * 0.015})`);
-    rayGrad.addColorStop(1, 'rgba(254, 243, 199, 0)');
-    ctx.fillStyle = rayGrad;
+  for (let i = 0; i < 3; i++) {
+    const rx = WORLD_WIDTH * (0.34 + i * 0.16) - p * 0.25;
+    const beam = ctx.createLinearGradient(rx - 40, 0, rx + 80, GROUND_Y);
+    beam.addColorStop(0, `rgba(254, 215, 170, ${0.14 - i * 0.02})`);
+    beam.addColorStop(1, 'rgba(251, 146, 60, 0)');
+    ctx.fillStyle = beam;
     ctx.beginPath();
-    ctx.moveTo(rx + 90, 0);
-    ctx.lineTo(rx + 190, 0);
-    ctx.lineTo(rx - 90, GROUND_Y);
-    ctx.lineTo(rx - 220, GROUND_Y);
+    ctx.moveTo(rx - 45, 0);
+    ctx.lineTo(rx + 65, 0);
+    ctx.lineTo(rx + 210, GROUND_Y);
+    ctx.lineTo(rx - 10, GROUND_Y);
     ctx.closePath();
     ctx.fill();
   }
   ctx.restore();
 
-  // 2. Center Solar/Lunar ECLIPSE
-  const ecX = WORLD_WIDTH * 0.5 - parallax * 0.22;
-  const ecY = 198;
+  // 2. Distant ruined mountain/city crags beyond the collapsed arena gap
   ctx.save();
-  const corona = ctx.createRadialGradient(ecX, ecY, 52, ecX, ecY, 210);
-  corona.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
-  corona.addColorStop(0.26, 'rgba(251, 191, 36, 0.34)');
-  corona.addColorStop(0.55, 'rgba(220, 38, 38, 0.16)');
-  corona.addColorStop(1, 'rgba(15, 10, 25, 0)');
-  ctx.fillStyle = corona;
+  ctx.fillStyle = '#241819';
   ctx.beginPath();
-  ctx.arc(ecX, ecY, 210, 0, Math.PI * 2);
+  ctx.moveTo(0, GROUND_Y);
+  ctx.lineTo(0, 420);
+  ctx.lineTo(190 - p * 0.2, 360);
+  ctx.lineTo(350 - p * 0.2, 415);
+  ctx.lineTo(540 - p * 0.2, 378);
+  ctx.lineTo(680 - p * 0.2, 442);
+  ctx.lineTo(860 - p * 0.2, 385);
+  ctx.lineTo(1060 - p * 0.2, 345);
+  ctx.lineTo(WORLD_WIDTH, 410);
+  ctx.lineTo(WORLD_WIDTH, GROUND_Y);
+  ctx.closePath();
   ctx.fill();
+  ctx.restore();
 
-  // Split eclipse ring
-  ctx.lineWidth = 4;
-  const ringGrad = ctx.createLinearGradient(ecX - 78, ecY, ecX + 78, ecY);
-  ringGrad.addColorStop(0, '#ff3b5c');
-  ringGrad.addColorStop(0.5, '#f8fafc');
-  ringGrad.addColorStop(1, '#fde047');
-  ctx.strokeStyle = ringGrad;
+  // 3. Massive Destroyed Colosseum Amphitheater Wall (curved shattered tiers + broken arches!)
+  ctx.save();
+  const wallX = -p * 0.48;
+  // Left shattered wall wing
+  ctx.fillStyle = '#1f181a';
+  ctx.strokeStyle = '#0e0a0b';
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.arc(ecX, ecY, 74 + Math.sin(time * 1.4) * 1.5, 0, Math.PI * 2);
+  ctx.moveTo(-40 + wallX, GROUND_Y);
+  ctx.lineTo(-40 + wallX, 185);
+  ctx.lineTo(110 + wallX, 198);
+  ctx.lineTo(185 + wallX, 248);
+  ctx.lineTo(255 + wallX, 212);
+  ctx.lineTo(340 + wallX, 290);
+  ctx.lineTo(420 + wallX, 315);
+  ctx.lineTo(485 + wallX, 398);
+  ctx.lineTo(540 + wallX, GROUND_Y);
+  ctx.closePath();
+  ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#07060d';
+  // Right shattered wall wing
   ctx.beginPath();
-  ctx.arc(ecX, ecY, 72, 0, Math.PI * 2);
+  ctx.moveTo(WORLD_WIDTH + 40 + wallX, GROUND_Y);
+  ctx.lineTo(WORLD_WIDTH + 40 + wallX, 170);
+  ctx.lineTo(1140 + wallX, 188);
+  ctx.lineTo(1055 + wallX, 240);
+  ctx.lineTo(975 + wallX, 205);
+  ctx.lineTo(895 + wallX, 286);
+  ctx.lineTo(820 + wallX, 330);
+  ctx.lineTo(758 + wallX, 412);
+  ctx.lineTo(720 + wallX, GROUND_Y);
+  ctx.closePath();
   ctx.fill();
-  ctx.restore();
+  ctx.stroke();
 
-  // 3. Distant silhouettes — Night City skyscrapers (left)
-  ctx.save();
-  const buildings = [
-    { x: -30, w: 96, h: 390, windows: true },
-    { x: 58, w: 72, h: 320, windows: true },
-    { x: 120, w: 112, h: 430, windows: true },
-    { x: 224, w: 68, h: 270, windows: false },
-    { x: 282, w: 92, h: 345, windows: true },
-    { x: 368, w: 76, h: 235, windows: true },
-    { x: 438, w: 58, h: 175, windows: false },
-  ];
-  for (let i = 0; i < buildings.length; i++) {
-    const b = buildings[i];
-    const bx = b.x - parallax * 0.45;
-    const by = GROUND_Y - b.h;
-    ctx.fillStyle = i % 2 === 0 ? '#0d0912' : '#160d18';
-    ctx.fillRect(bx, by, b.w, b.h);
+  // Warm rim highlight along broken inner crater gap
+  ctx.strokeStyle = 'rgba(253, 186, 116, 0.35)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(340 + wallX, 290);
+  ctx.lineTo(420 + wallX, 315);
+  ctx.lineTo(485 + wallX, 398);
+  ctx.moveTo(895 + wallX, 286);
+  ctx.lineTo(820 + wallX, 330);
+  ctx.lineTo(758 + wallX, 412);
+  ctx.stroke();
 
-    // Subtle red rim light facing center/left
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
-    ctx.fillRect(bx + b.w - 3, by, 3, b.h);
+  // Carved colosseum spectator arches (showing sky through destroyed gaps!)
+  const archPositions = [52, 162, 272, 916, 1026, 1136];
+  for (let i = 0; i < archPositions.length; i++) {
+    const ax = archPositions[i] + wallX;
+    // Lower tier arch
+    ctx.fillStyle = '#38201e';
+    ctx.beginPath();
+    ctx.arc(ax, 465, 28, Math.PI, 0, false);
+    ctx.lineTo(ax + 28, 535);
+    ctx.lineTo(ax - 28, 535);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(120, 92, 74, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
 
-    if (b.windows) {
-      for (let wy = by + 22; wy < GROUND_Y - 35; wy += 20) {
-        for (let wx = bx + 10; wx < bx + b.w - 14; wx += 14) {
-          const seed = (wx * 13 + wy * 7 + i * 29) % 19;
-          if (seed < 4) {
-            ctx.fillStyle = seed === 0 ? 'rgba(248, 113, 113, 0.72)' : seed === 1 ? 'rgba(251, 191, 36, 0.35)' : 'rgba(56, 189, 248, 0.38)';
-            ctx.fillRect(wx, wy, 7, 10);
-          }
-        }
-      }
+    // Upper tier broken arch
+    if (i !== 2 && i !== 3) {
+      ctx.fillStyle = '#4c2b22';
+      ctx.beginPath();
+      ctx.arc(ax, 325, 24, Math.PI, 0, false);
+      ctx.lineTo(ax + 24, 382);
+      ctx.lineTo(ax - 24, 382);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
   }
 
-  // Far rooftop antenna & glowing red neon bar
-  const neonX = 86 - parallax * 0.55;
-  ctx.fillStyle = 'rgba(220, 38, 38, 0.85)';
-  ctx.fillRect(neonX, GROUND_Y - 260, 44, 6);
-  ctx.fillStyle = 'rgba(220, 38, 38, 0.22)';
-  ctx.fillRect(neonX - 10, GROUND_Y - 270, 64, 26);
-
-  // Far ruin arches (right side)
-  ctx.strokeStyle = 'rgba(230, 210, 175, 0.26)';
-  ctx.fillStyle = 'rgba(138, 118, 86, 0.25)';
-  for (let i = 0; i < 3; i++) {
-    const ax = 820 + i * 138 - parallax * 0.42;
-    ctx.fillRect(ax, GROUND_Y - 245, 24, 245);
-    ctx.fillRect(ax + 114, GROUND_Y - 245, 24, 245);
-    ctx.beginPath();
-    ctx.arc(ax + 69, GROUND_Y - 245, 57, Math.PI, 0, false);
-    ctx.lineWidth = 18;
-    ctx.stroke();
-  }
+  // Horizontal stadium ledge molding
+  ctx.fillStyle = '#332826';
+  ctx.fillRect(-40 + wallX, 412, 530, 12);
+  ctx.fillRect(755 + wallX, 412, 560, 12);
   ctx.restore();
 
-  // 4. Midground Props — Left urban streetlamps & Right marble columns/crystals
-  const lampXs = [148, 362];
-  for (const lxBase of lampXs) {
-    const lx = lxBase - parallax * 0.72;
-    ctx.save();
-    ctx.fillStyle = '#18141c';
-    ctx.fillRect(lx - 4, GROUND_Y - 248, 8, 248);
-    ctx.fillRect(lx - 4, GROUND_Y - 248, 38, 6);
-    // Lamp glow
-    const lGlow = ctx.createRadialGradient(lx + 30, GROUND_Y - 242, 4, lx + 30, GROUND_Y - 242, 115);
-    lGlow.addColorStop(0, 'rgba(255, 80, 90, 0.92)');
-    lGlow.addColorStop(0.2, 'rgba(220, 38, 38, 0.4)');
-    lGlow.addColorStop(1, 'rgba(220, 38, 38, 0)');
-    ctx.fillStyle = lGlow;
-    ctx.beginPath();
-    ctx.arc(lx + 30, GROUND_Y - 242, 115, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fecaca';
-    ctx.fillRect(lx + 20, GROUND_Y - 244, 20, 5);
-    ctx.restore();
-  }
+  // 4. Low battered arena perimeter parapet & torn banners
+  drawTornBanner(ctx, 210 - p * 0.6, GROUND_Y - 120, 130, '#7f1d1d', '#f59e0b', time, 0.4);
+  drawTornBanner(ctx, 1072 - p * 0.6, GROUND_Y - 120, 138, '#1e3a5f', '#fbbf24', time, 2.2);
 
-  // Marble amphitheater columns (right side matching Daybreak's image)
-  drawMarbleColumn(ctx, 840 - parallax * 0.72, GROUND_Y - 275, GROUND_Y, 38, true, 0.84);
-  drawMarbleColumn(ctx, 978 - parallax * 0.72, GROUND_Y - 355, GROUND_Y, 46, false, 0.92);
-  drawMarbleColumn(ctx, 1126 - parallax * 0.72, GROUND_Y - 385, GROUND_Y, 52, false, 0.96);
+  // Foreground broken columns on left & right framing the combat zone
+  drawBrokenPillar(ctx, 118 - p * 0.78, GROUND_Y - 335, GROUND_Y, 54, 0.04, 1);
+  drawBrokenPillar(ctx, 308 - p * 0.72, GROUND_Y - 165, GROUND_Y, 44, -0.09, 2);
+  drawBrokenPillar(ctx, 982 - p * 0.72, GROUND_Y - 185, GROUND_Y, 46, 0.08, 3);
+  drawBrokenPillar(ctx, 1168 - p * 0.78, GROUND_Y - 360, GROUND_Y, 58, -0.05, 4);
 
-  // Floating celestial crystals
-  drawFloatingCrystal(ctx, 908 - parallax * 0.65, 290, 0.68, time, 0.2);
-  drawFloatingCrystal(ctx, 1054 - parallax * 0.65, 224, 0.88, time, 1.9);
-  drawFloatingCrystal(ctx, 1185 - parallax * 0.65, 315, 0.56, time, 3.4);
+  // Scattered fallen rubble mounds along back edge
+  drawRubbleMound(ctx, 195 - p * 0.74, GROUND_Y + 4, 1.05, 1);
+  drawRubbleMound(ctx, 412 - p * 0.68, GROUND_Y + 2, 0.68, -1);
+  drawRubbleMound(ctx, 878 - p * 0.68, GROUND_Y + 2, 0.72, 1);
+  drawRubbleMound(ctx, 1086 - p * 0.74, GROUND_Y + 4, 1.1, -1);
 
-  // 5. Ambient particles (left red embers, right golden feathers)
+  // Floating glowing dust & rising embers
   ctx.save();
-  for (const m of motes) {
+  for (const m of ashParticles) {
     const mx = ((m.x + time * m.vx) % WORLD_WIDTH + WORLD_WIDTH) % WORLD_WIDTH;
     const rawY = m.y + time * m.vy;
-    const my = ((rawY % (GROUND_Y - 12)) + (GROUND_Y - 12)) % (GROUND_Y - 12);
-    if (m.side === 'left') {
-      const flick = 0.4 + 0.55 * (0.5 + 0.5 * Math.sin(time * 4.5 + m.phase));
-      ctx.fillStyle = `rgba(248, 113, 113, ${flick})`;
+    const my = ((rawY % (GROUND_Y - 8)) + (GROUND_Y - 8)) % (GROUND_Y - 8);
+    const flick = 0.45 + 0.5 * (0.5 + 0.5 * Math.sin(time * 4.5 + m.phase));
+    if (m.ember) {
+      ctx.fillStyle = `rgba(251, 146, 60, ${flick})`;
       ctx.beginPath();
-      ctx.arc(mx - parallax * 0.5, my, m.size * 0.72, 0, Math.PI * 2);
+      ctx.arc(mx - p * 0.5, my, m.size * 0.78, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      ctx.save();
-      ctx.translate(mx - parallax * 0.5 + Math.sin(time * 2 + m.phase) * 14, my);
-      ctx.rotate(Math.sin(time * 1.8 + m.phase) * 0.45 - 0.3);
-      ctx.fillStyle = 'rgba(255, 248, 220, 0.72)';
+      ctx.fillStyle = `rgba(214, 200, 190, ${flick * 0.45})`;
       ctx.beginPath();
-      ctx.ellipse(0, 0, m.size * 2.1, m.size * 0.55, 0, 0, Math.PI * 2);
+      ctx.ellipse(mx - p * 0.5, my, m.size * 1.1, m.size * 0.55, time + m.phase, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
     }
   }
   ctx.restore();
 
-  // 6. Awakening dynamic atmosphere darkening & tint
+  // Awakening dramatic atmosphere tint
   if (awakeningGlow.active && awakeningGlow.strength > 0.01) {
     ctx.save();
     const isLight = awakeningGlow.side === 'daybreak';
+    const isFire = awakeningGlow.side === 'scarlet';
     ctx.fillStyle = isLight
-      ? `rgba(24, 18, 8, ${0.28 * awakeningGlow.strength})`
-      : `rgba(14, 2, 6, ${0.38 * awakeningGlow.strength})`;
+      ? `rgba(26, 20, 8, ${0.26 * awakeningGlow.strength})`
+      : isFire
+      ? `rgba(28, 8, 4, ${0.32 * awakeningGlow.strength})`
+      : `rgba(18, 4, 8, ${0.38 * awakeningGlow.strength})`;
     ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
     const wash = ctx.createRadialGradient(
       WORLD_WIDTH / 2,
-      GROUND_Y - 130,
+      GROUND_Y - 140,
       40,
       WORLD_WIDTH / 2,
-      GROUND_Y - 130,
+      GROUND_Y - 140,
       WORLD_WIDTH * 0.65
     );
-    wash.addColorStop(0, isLight ? `rgba(253, 224, 71, ${0.14 * awakeningGlow.strength})` : `rgba(220, 38, 38, ${0.18 * awakeningGlow.strength})`);
+    wash.addColorStop(
+      0,
+      isLight
+        ? `rgba(253, 224, 71, ${0.15 * awakeningGlow.strength})`
+        : isFire
+        ? `rgba(249, 115, 22, ${0.2 * awakeningGlow.strength})`
+        : `rgba(220, 38, 38, ${0.18 * awakeningGlow.strength})`
+    );
     wash.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = wash;
     ctx.fillRect(0, 0, WORLD_WIDTH, GROUND_Y);
     ctx.restore();
   }
 
-  // 7. Arena Floor — Seamless transition from wet dark asphalt to ancient golden flagstones
-  const floorGrad = ctx.createLinearGradient(0, GROUND_Y, WORLD_WIDTH, GROUND_Y);
-  floorGrad.addColorStop(0, '#131018');
-  floorGrad.addColorStop(0.42, '#1f1924');
-  floorGrad.addColorStop(0.56, '#362e29');
-  floorGrad.addColorStop(1, '#584b39');
+  // 5. Shattered Stone Arena Floor with Impact Crater & Deep Jagged Fissures!
+  const floorGrad = ctx.createLinearGradient(0, GROUND_Y, 0, WORLD_HEIGHT);
+  floorGrad.addColorStop(0, '#5a4a3f');
+  floorGrad.addColorStop(0.22, '#3c312b');
+  floorGrad.addColorStop(0.68, '#231c1b');
+  floorGrad.addColorStop(1, '#120e0f');
   ctx.fillStyle = floorGrad;
   ctx.fillRect(0, GROUND_Y, WORLD_WIDTH, WORLD_HEIGHT - GROUND_Y);
 
-  // Perspective floor depth darkening
-  const floorDepth = ctx.createLinearGradient(0, GROUND_Y, 0, WORLD_HEIGHT);
-  floorDepth.addColorStop(0, 'rgba(255,255,255,0.06)');
-  floorDepth.addColorStop(0.18, 'rgba(0,0,0,0)');
-  floorDepth.addColorStop(1, 'rgba(4,4,8,0.78)');
-  ctx.fillStyle = floorDepth;
-  ctx.fillRect(0, GROUND_Y, WORLD_WIDTH, WORLD_HEIGHT - GROUND_Y);
+  // Subtle sunlit warm dust highlight along the arena fighting line
+  const rimGrad = ctx.createLinearGradient(0, GROUND_Y, WORLD_WIDTH, GROUND_Y);
+  rimGrad.addColorStop(0, 'rgba(251, 146, 60, 0.22)');
+  rimGrad.addColorStop(0.5, 'rgba(254, 215, 170, 0.72)');
+  rimGrad.addColorStop(1, 'rgba(251, 146, 60, 0.22)');
+  ctx.fillStyle = rimGrad;
+  ctx.fillRect(0, GROUND_Y - 1, WORLD_WIDTH, 3);
 
-  // Perspective stone slab lines
+  // Perspective stone arena tile grid
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 240, 210, 0.14)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(18, 12, 12, 0.55)';
+  ctx.lineWidth = 2;
   for (let row = 0; row < 4; row++) {
     const ry = GROUND_Y + 14 + row * row * 12 + row * 12;
     ctx.beginPath();
@@ -406,25 +456,67 @@ export function renderStage(
     ctx.lineTo(WORLD_WIDTH, ry);
     ctx.stroke();
   }
-  const vanishX = WORLD_WIDTH * 0.5 - parallax * 0.8;
+  const vanishX = WORLD_WIDTH * 0.5 - p * 0.8;
   for (let i = -9; i <= 9; i++) {
-    const topX = vanishX + i * 74;
-    const botX = vanishX + i * 165;
-    ctx.strokeStyle = i < 0 ? 'rgba(239, 68, 68, 0.14)' : 'rgba(253, 224, 71, 0.16)';
+    const topX = vanishX + i * 76;
+    const botX = vanishX + i * 172;
     ctx.beginPath();
     ctx.moveTo(topX, GROUND_Y);
     ctx.lineTo(botX, WORLD_HEIGHT);
     ctx.stroke();
   }
-  ctx.restore();
 
-  // Floor horizon luminous seam line (subtle crimson-to-gold energy split)
-  const seamGrad = ctx.createLinearGradient(0, GROUND_Y, WORLD_WIDTH, GROUND_Y);
-  seamGrad.addColorStop(0, 'rgba(220, 38, 38, 0.65)');
-  seamGrad.addColorStop(0.45, 'rgba(248, 113, 113, 0.25)');
-  seamGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.5)');
-  seamGrad.addColorStop(0.55, 'rgba(56, 189, 248, 0.35)');
-  seamGrad.addColorStop(1, 'rgba(251, 191, 36, 0.72)');
-  ctx.fillStyle = seamGrad;
-  ctx.fillRect(0, GROUND_Y - 1, WORLD_WIDTH, 3);
+  // Dramatic central impact crater & radiating fracture cracks
+  const craterX = WORLD_WIDTH * 0.5 - p * 0.62;
+  const craterY = GROUND_Y + 34;
+  ctx.fillStyle = 'rgba(20, 14, 14, 0.52)';
+  ctx.beginPath();
+  ctx.ellipse(craterX, craterY, 132, 18, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const fissures = [
+    [[craterX - 42, craterY - 4], [craterX - 145, craterY - 12], [craterX - 245, craterY + 18]],
+    [[craterX + 38, craterY + 4], [craterX + 150, craterY + 16], [craterX + 265, craterY - 8]],
+    [[craterX - 18, craterY + 8], [craterX - 92, craterY + 46], [craterX - 165, craterY + 82]],
+    [[craterX + 24, craterY + 10], [craterX + 86, craterY + 52], [craterX + 178, craterY + 88]],
+  ];
+  for (const line of fissures) {
+    ctx.strokeStyle = '#0d0909';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    line.forEach(([lx, ly], idx) => {
+      if (idx === 0) ctx.moveTo(lx, ly);
+      else ctx.lineTo(lx, ly);
+    });
+    ctx.stroke();
+
+    // Subtle ember glow leaking deep inside main crater cracks
+    ctx.strokeStyle = awakeningGlow.active
+      ? awakeningGlow.side === 'daybreak'
+        ? 'rgba(253, 224, 71, 0.48)'
+        : 'rgba(239, 68, 68, 0.52)'
+      : 'rgba(249, 115, 22, 0.28)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+
+  // Scattered small foreground stone debris chips
+  const pebbles = [
+    [168, GROUND_Y + 26, 10, 5],
+    [292, GROUND_Y + 58, 14, 6],
+    [484, GROUND_Y + 44, 8, 4],
+    [762, GROUND_Y + 52, 11, 5],
+    [945, GROUND_Y + 34, 15, 6],
+    [1108, GROUND_Y + 62, 12, 5],
+  ];
+  for (const [px, py, rw, rh] of pebbles) {
+    ctx.fillStyle = '#2d2320';
+    ctx.strokeStyle = '#120d0c';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(px - p * 0.85, py, rw, rh, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
 }

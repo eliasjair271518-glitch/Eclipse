@@ -241,20 +241,40 @@ function computePose(f: FighterState): Pose {
         p.fistScale = 1.25;
       }
     } else if (f.attackKind === 'c') {
-      // C: Patada débil — quick snappy mid front kick
-      if (inStartup) {
-        p.bodyLean = -0.06;
-        p.frontLeg = { kneeX: 24, kneeY: -62, footX: 18, footY: -28 };
-      } else if (inActive) {
-        p.bodyLean = -0.16;
-        p.frontLeg = { kneeX: 40, kneeY: -76, footX: 84, footY: -86 };
-        p.backLeg = { kneeX: -8, kneeY: -42, footX: -14, footY: -5 };
-        p.frontArm = { elbowX: 14, elbowY: -116, handX: 26, handY: -138 };
-        p.backArm = { elbowX: -26, elbowY: -108, handX: -42, handY: -94 };
-        p.bootScale = 1.22;
+      // C: Patada débil — quick snappy kick (low & agile for Scarlet)
+      if (f.id === 'scarlet') {
+        if (inStartup) {
+          p.bodyLean = 0.08;
+          p.hipY = -74;
+          p.frontLeg = { kneeX: 18, kneeY: -44, footX: 10, footY: -18 };
+        } else if (inActive) {
+          p.bodyLean = -0.18;
+          p.hipY = -70;
+          p.frontLeg = { kneeX: 44, kneeY: -36, footX: 90, footY: -22 };
+          p.backLeg = { kneeX: -14, kneeY: -38, footX: -22, footY: -5 };
+          p.frontArm = { elbowX: 12, elbowY: -104, handX: 28, handY: -120 };
+          p.backArm = { elbowX: -26, elbowY: -98, handX: -46, handY: -86 };
+          p.bootScale = 1.24;
+        } else {
+          p.bodyLean = -0.06;
+          p.hipY = -76;
+          p.frontLeg = { kneeX: 30, kneeY: -44, footX: 46, footY: -20 };
+        }
       } else {
-        p.bodyLean = -0.08;
-        p.frontLeg = { kneeX: 30, kneeY: -56, footX: 48, footY: -44 };
+        if (inStartup) {
+          p.bodyLean = -0.06;
+          p.frontLeg = { kneeX: 24, kneeY: -62, footX: 18, footY: -28 };
+        } else if (inActive) {
+          p.bodyLean = -0.16;
+          p.frontLeg = { kneeX: 40, kneeY: -76, footX: 84, footY: -86 };
+          p.backLeg = { kneeX: -8, kneeY: -42, footX: -14, footY: -5 };
+          p.frontArm = { elbowX: 14, elbowY: -116, handX: 26, handY: -138 };
+          p.backArm = { elbowX: -26, elbowY: -108, handX: -42, handY: -94 };
+          p.bootScale = 1.22;
+        } else {
+          p.bodyLean = -0.08;
+          p.frontLeg = { kneeX: 30, kneeY: -56, footX: 48, footY: -44 };
+        }
       }
     } else if (f.attackKind === 'd') {
       // D: Patada fuerte — dramatic leaning high roundhouse / power thrust kick with huge pushback!
@@ -1091,6 +1111,471 @@ function drawDaybreak(ctx: CanvasRenderingContext2D, f: FighterState, p: Pose, i
   }
 }
 
+function drawKitsuneTail(
+  ctx: CanvasRenderingContext2D,
+  baseX: number,
+  baseY: number,
+  angle: number,
+  length: number,
+  width: number,
+  wave: number,
+  kitsunebiBlue: boolean
+): void {
+  ctx.save();
+  ctx.translate(baseX, baseY);
+  ctx.rotate(angle);
+
+  const grad = ctx.createLinearGradient(0, 0, -length, 0);
+  grad.addColorStop(0, '#991b1b');
+  grad.addColorStop(0.42, '#ea580c');
+  grad.addColorStop(0.76, '#fbbf24');
+  grad.addColorStop(1, kitsunebiBlue ? '#bae6fd' : '#fff7ed');
+
+  ctx.fillStyle = grad;
+  ctx.strokeStyle = '#7c2d12';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(-length * 0.42, -width + wave, -length, wave * 0.65);
+  ctx.quadraticCurveTo(-length * 0.48, width * 0.95 + wave, 0, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Glowing inner mystical core tip (kitsunebi flame)
+  ctx.fillStyle = kitsunebiBlue ? 'rgba(186, 230, 253, 0.92)' : 'rgba(255, 251, 235, 0.9)';
+  ctx.beginPath();
+  ctx.moveTo(-length * 0.68, wave * 0.52);
+  ctx.quadraticCurveTo(-length * 0.86, -width * 0.34 + wave * 0.68, -length * 1.03, wave * 0.64);
+  ctx.quadraticCurveTo(-length * 0.86, width * 0.34 + wave * 0.68, -length * 0.68, wave * 0.52);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawScarlet(ctx: CanvasRenderingContext2D, f: FighterState, p: Pose, isGhost: boolean): void {
+  const transformed = f.transformed;
+  const hipX = 0;
+  const hipY = p.hipY;
+  const shoulderX = Math.sin(p.bodyLean) * 53;
+  const shoulderY = hipY - Math.cos(p.bodyLean) * 53;
+  const headX = shoulderX + Math.sin(p.bodyLean + p.headTilt) * 25;
+  const headY = shoulderY - Math.cos(p.bodyLean + p.headTilt) * 25;
+
+  const skin = f.hitFlash > 0 && !isGhost ? '#ffffff' : '#fbe2cf';
+  const skinShade = f.hitFlash > 0 && !isGhost ? '#fed7aa' : '#e1b495';
+  const ivory = f.hitFlash > 0 && !isGhost ? '#fef3c7' : '#f7f1e6';
+  const ivoryShade = '#ddd2bf';
+  const ivoryHi = '#fffdf9';
+  const hairMain = transformed ? '#c2410c' : '#a8442a';
+  const hairDark = '#6b2314';
+  const hairHi = transformed ? '#fb923c' : '#dc6f49';
+  const gold = '#d9a441';
+  const outline = transformed ? '#451208' : '#2a1d19';
+
+  const sway = Math.max(-24, Math.min(24, -f.swayVel * 0.044));
+
+  // 1. Awakened Nine-Tailed Kitsune Aura & 9 Flaming Tails behind Scarlet!
+  if (transformed && !isGhost) {
+    ctx.save();
+    // Intense crimson/gold flame aura
+    const pulse = Math.sin(f.animTime * 11) * 7;
+    const aura = ctx.createRadialGradient(shoulderX - 10, shoulderY + 12, 16, shoulderX - 10, shoulderY + 12, 146 + pulse);
+    aura.addColorStop(0, 'rgba(251, 146, 60, 0.48)');
+    aura.addColorStop(0.45, 'rgba(220, 38, 38, 0.28)');
+    aura.addColorStop(0.76, 'rgba(56, 189, 248, 0.14)');
+    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(shoulderX - 10, shoulderY + 12, 146 + pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 9 fanning undulating flaming tails!
+    const tailAngles = [-1.26, -0.96, -0.68, -0.4, -0.14, 0.12, 0.36, 0.62, 0.88];
+    const tailLengths = [98, 114, 126, 134, 138, 130, 120, 108, 94];
+    for (let i = 0; i < 9; i++) {
+      const wave = Math.sin(f.animTime * 5.2 + i * 0.72) * 14 + sway * 0.35;
+      drawKitsuneTail(
+        ctx,
+        hipX - 10,
+        hipY - 4,
+        tailAngles[i] + Math.sin(f.animTime * 2.6 + i * 0.5) * 0.06,
+        tailLengths[i],
+        19 + (i % 2) * 3,
+        wave,
+        i % 3 === 1
+      );
+    }
+
+    // Orbiting mystical kitsunebi wisps (golden & pale-blue)
+    for (let i = 0; i < 4; i++) {
+      const a = f.animTime * 2.9 + (i * Math.PI) / 2;
+      const wx = shoulderX - 4 + Math.cos(a) * 66;
+      const wy = shoulderY + Math.sin(a) * 28 - 12;
+      const isBlue = i % 2 === 1;
+      const wg = ctx.createRadialGradient(wx, wy, 2, wx, wy, 15);
+      wg.addColorStop(0, '#ffffff');
+      wg.addColorStop(0.45, isBlue ? 'rgba(125, 211, 252, 0.9)' : 'rgba(251, 191, 36, 0.9)');
+      wg.addColorStop(1, 'rgba(239, 68, 68, 0)');
+      ctx.fillStyle = wg;
+      ctx.beginPath();
+      ctx.arc(wx, wy, 15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 2. Flowing long wavy copper-red hair (back layer)
+  ctx.save();
+  ctx.fillStyle = hairDark;
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(headX - 8, headY - 12);
+  ctx.quadraticCurveTo(headX - 36 + sway * 0.6, headY + 18, headX - 46 + sway * 1.15, headY + 62);
+  ctx.quadraticCurveTo(headX - 28 + sway * 0.9, headY + 54, headX - 32 + sway * 1.3, headY + 86);
+  ctx.quadraticCurveTo(headX - 10 + sway * 0.7, headY + 64, headX + 2, headY + 26);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = hairMain;
+  ctx.beginPath();
+  ctx.moveTo(headX - 6, headY - 10);
+  ctx.quadraticCurveTo(headX - 28 + sway * 0.55, headY + 14, headX - 34 + sway * 1.05, headY + 56);
+  ctx.quadraticCurveTo(headX - 16 + sway * 0.75, headY + 48, headX - 14 + sway * 0.95, headY + 70);
+  ctx.quadraticCurveTo(headX - 2 + sway * 0.5, headY + 40, headX + 4, headY + 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // 3. Ivory blazer draped over shoulders (back cape & empty hanging sleeve!)
+  ctx.save();
+  ctx.fillStyle = ivoryShade;
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(shoulderX - 12, shoulderY - 2);
+  ctx.quadraticCurveTo(shoulderX - 34 + sway * 0.7, shoulderY + 34, shoulderX - 46 + sway * 1.2, shoulderY + 72);
+  ctx.lineTo(shoulderX - 20 + sway * 0.9, shoulderY + 68);
+  ctx.lineTo(shoulderX + 6, shoulderY + 28);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Empty hanging blazer sleeve (iconic detail from reference!)
+  ctx.fillStyle = ivory;
+  ctx.beginPath();
+  ctx.moveTo(shoulderX - 14, shoulderY + 2);
+  ctx.lineTo(shoulderX - 42 + sway * 0.85, shoulderY + 54);
+  ctx.lineTo(shoulderX - 28 + sway * 0.85, shoulderY + 58);
+  ctx.lineTo(shoulderX - 4, shoulderY + 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // 4. Back Arm (ivory silk sleeve + graceful hand + gold watch glint)
+  drawCelLimb(ctx, shoulderX - 4, shoulderY + 6, p.backArm.elbowX, p.backArm.elbowY, 13, ivory, ivoryHi, outline);
+  drawCelLimb(ctx, p.backArm.elbowX, p.backArm.elbowY, p.backArm.handX, p.backArm.handY, 11, skin, '#fff3e8', outline);
+  ctx.fillStyle = gold;
+  ctx.fillRect(p.backArm.handX - 5, p.backArm.handY - 4, 8, 3);
+
+  // 5. Back Leg (tailored ivory trousers + ivory low-heel pump)
+  drawCelLimb(ctx, hipX - 6, hipY, p.backLeg.kneeX, p.backLeg.kneeY, 19, ivoryShade, ivory, outline);
+  drawCelLimb(ctx, p.backLeg.kneeX, p.backLeg.kneeY, p.backLeg.footX, p.backLeg.footY, 15, ivoryShade, ivory, outline);
+  ctx.fillStyle = ivory;
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(p.backLeg.footX - 9, p.backLeg.footY - 5);
+  ctx.lineTo(p.backLeg.footX + 18, p.backLeg.footY + 2);
+  ctx.lineTo(p.backLeg.footX + 16, p.backLeg.footY + 7);
+  ctx.lineTo(p.backLeg.footX - 10, p.backLeg.footY + 7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 6. Sculpted feminine torso (ivory silk blouse, blazer lapel collar, gold necklace & belt!)
+  ctx.save();
+  ctx.translate(hipX, hipY);
+  ctx.rotate(p.bodyLean);
+
+  // Cream silk blouse with subtle waist taper
+  ctx.fillStyle = ivory;
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-14, 6);
+  ctx.lineTo(15, 6);
+  ctx.lineTo(22, -52);
+  ctx.lineTo(-20, -52);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Cel shadow fold on blouse
+  ctx.fillStyle = ivoryShade;
+  ctx.beginPath();
+  ctx.moveTo(-14, 5);
+  ctx.lineTo(-2, 5);
+  ctx.lineTo(-4, -48);
+  ctx.lineTo(-18, -50);
+  ctx.closePath();
+  ctx.fill();
+
+  // Blazer front lapel framing blouse
+  ctx.fillStyle = ivoryHi;
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-21, -50);
+  ctx.lineTo(-10, -52);
+  ctx.lineTo(-8, -10);
+  ctx.lineTo(-18, 4);
+  ctx.lineTo(-24, -18);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(21, -50);
+  ctx.lineTo(11, -52);
+  ctx.lineTo(8, -18);
+  ctx.lineTo(18, -6);
+  ctx.lineTo(24, -24);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Delicate gold pendant necklace
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(2, -46, 8, 0.25, Math.PI - 0.25);
+  ctx.stroke();
+  ctx.fillStyle = '#fbbf24';
+  ctx.beginPath();
+  ctx.arc(2, -37, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // High-waisted ivory belt + gold rectangular buckle
+  ctx.fillStyle = ivoryHi;
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.8;
+  ctx.fillRect(-15, -3, 31, 8);
+  ctx.strokeRect(-15, -3, 31, 8);
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = 2.4;
+  ctx.strokeRect(-2, -3, 11, 8);
+  ctx.restore();
+
+  // 7. Front Leg (tailored ivory pants + center crease + low-heel pump scaling on kicks!)
+  drawCelLimb(ctx, hipX + 5, hipY, p.frontLeg.kneeX, p.frontLeg.kneeY, 20, ivory, ivoryHi, outline);
+  drawCelLimb(ctx, p.frontLeg.kneeX, p.frontLeg.kneeY, p.frontLeg.footX, p.frontLeg.footY, 16, ivory, ivoryHi, outline);
+
+  ctx.save();
+  ctx.translate(p.frontLeg.footX, p.frontLeg.footY);
+  ctx.scale(p.bootScale, p.bootScale);
+  ctx.fillStyle = ivoryHi;
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-10, -5);
+  ctx.lineTo(20, 2);
+  ctx.lineTo(18, 7);
+  ctx.lineTo(-10, 7);
+  ctx.lineTo(-10, 1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Low heel detail
+  ctx.fillStyle = '#b69c7f';
+  ctx.fillRect(-10, 3, 5, 5);
+  ctx.restore();
+
+  // 8. Anime Head + Long Auburn Wavy Hair + Amber Eyes + Gold Hoop + Kitsune Ears!
+  ctx.save();
+  ctx.translate(headX, headY);
+  ctx.rotate(p.bodyLean * 0.35 + p.headTilt);
+
+  // Fox ears in Kitsune awakened mode!
+  if (transformed) {
+    ctx.save();
+    for (const [ex, rot] of [[-12, -0.32], [8, 0.25]]) {
+      ctx.save();
+      ctx.translate(ex, -16);
+      ctx.rotate(rot + Math.sin(f.animTime * 9 + ex) * 0.04);
+      ctx.fillStyle = hairMain;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-10, 4);
+      ctx.lineTo(0, -30);
+      ctx.lineTo(10, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Cream-white inner ear fluff
+      ctx.fillStyle = '#fff7ed';
+      ctx.beginPath();
+      ctx.moveTo(-5, 2);
+      ctx.lineTo(0, -18);
+      ctx.lineTo(5, 2);
+      ctx.closePath();
+      ctx.fill();
+      // Flame tip accent
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(0, -29, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // Slender neck
+  ctx.fillStyle = skinShade;
+  ctx.fillRect(-5, 11, 11, 13);
+  ctx.fillStyle = skin;
+  ctx.fillRect(0, 11, 6, 13);
+
+  // Refined anime face silhouette
+  ctx.fillStyle = skin;
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(-14, -14);
+  ctx.lineTo(14, -12);
+  ctx.lineTo(16, 4);
+  ctx.lineTo(6, 17);
+  ctx.lineTo(-5, 17);
+  ctx.lineTo(-14, 7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Confident subtle mouth line
+  ctx.strokeStyle = '#9a5b4a';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(4, 10);
+  ctx.quadraticCurveTo(9, 11.5, 12, 9);
+  ctx.stroke();
+
+  // Gold hoop earring
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(-6, 5, 4.2, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Determined amber anime eye
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.ellipse(8.5, -1.5, 4.8, 3.0, -0.08, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = transformed ? '#fb923c' : '#b45309';
+  ctx.shadowColor = '#f59e0b';
+  ctx.shadowBlur = transformed ? 14 : 5;
+  ctx.beginPath();
+  ctx.ellipse(9.5, -1.5, 3.0, 2.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(10.5, -2.5, 1.1, 0, Math.PI * 2);
+  ctx.fill();
+  // Upper lash line
+  ctx.strokeStyle = '#2d1510';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(3.5, -3.5);
+  ctx.quadraticCurveTo(9, -5.2, 13.5, -2.2);
+  ctx.stroke();
+
+  // Front auburn wavy hair sweep & volume
+  ctx.fillStyle = hairMain;
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(-16, 4);
+  ctx.quadraticCurveTo(-20, -18, -4, -25);
+  ctx.quadraticCurveTo(14, -28, 20, -12);
+  ctx.quadraticCurveTo(16, -2, 14, 16);
+  ctx.quadraticCurveTo(10, 4, 8, -9);
+  ctx.quadraticCurveTo(0, -15, -6, -8);
+  ctx.quadraticCurveTo(-12, 8, -16, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Copper hair shine highlight band
+  ctx.fillStyle = hairHi;
+  ctx.beginPath();
+  ctx.moveTo(-10, -16);
+  ctx.quadraticCurveTo(2, -23, 13, -15);
+  ctx.lineTo(10, -11);
+  ctx.quadraticCurveTo(1, -17, -9, -12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // 9. Front Arm (ivory silk sleeve + hand + gold watch + fire palm glow!)
+  drawCelLimb(ctx, shoulderX + 5, shoulderY + 6, p.frontArm.elbowX, p.frontArm.elbowY, 14, ivory, ivoryHi, outline);
+  drawCelLimb(ctx, p.frontArm.elbowX, p.frontArm.elbowY, p.frontArm.handX, p.frontArm.handY, 11.5, skin, '#fff3e8', outline);
+
+  ctx.save();
+  ctx.translate(p.frontArm.handX, p.frontArm.handY);
+  ctx.scale(p.fistScale, p.fistScale);
+  ctx.fillStyle = skin;
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 8.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Fiery energy glow on palm during attacks or Kitsune mode
+  if ((transformed || f.attackKind === 'a' || f.attackKind === 'b') && !isGhost) {
+    ctx.globalCompositeOperation = 'lighter';
+    const r = f.attackKind === 'b' ? 24 : f.attackKind === 'a' ? 16 : 14;
+    const fg = ctx.createRadialGradient(0, 0, 2, 0, 0, r);
+    fg.addColorStop(0, '#fff7ed');
+    fg.addColorStop(0.42, 'rgba(251, 191, 36, 0.85)');
+    fg.addColorStop(0.75, 'rgba(234, 88, 12, 0.6)');
+    fg.addColorStop(1, 'rgba(220, 38, 38, 0)');
+    ctx.fillStyle = fg;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 10. Distinct Fiery Attack Arcs for A, B, C, D!
+  if (!isGhost && f.attackKind) {
+    const spec = ATTACK_DATA[f.id][f.attackKind];
+    if (f.actionTime >= spec.startup * 0.85 && f.actionTime <= spec.startup + spec.active + 0.07) {
+      if (f.attackKind === 'a') {
+        // Small fiery palm spark burst
+        drawSlashArc(ctx, 50, -124, 38, -0.58, 0.58, 11, '#fef08a', '#ea580c', 0.86);
+      } else if (f.attackKind === 'b') {
+        // Crimson & gold flame cross punch!
+        drawSlashArc(ctx, 38, -112, transformed ? 104 : 88, -1.35, 0.72, transformed ? 30 : 24, '#fef08a', '#dc2626', 0.98);
+        drawSlashArc(ctx, 30, -114, transformed ? 82 : 68, -1.15, 0.55, 14, '#fff7ed', '#f97316', 0.88);
+      } else if (f.attackKind === 'c') {
+        // Agile low kick ember trail
+        drawSlashArc(ctx, 42, -26, 56, -0.35, 0.62, 12, '#fde047', '#dc2626', 0.84);
+      } else if (f.attackKind === 'd') {
+        // Blazing high spinning kitsune flame arc!
+        drawSlashArc(ctx, 34, -98, transformed ? 108 : 94, -1.22, 0.72, transformed ? 32 : 26, '#fef08a', '#dc2626', 0.98);
+        drawSlashArc(ctx, 28, -98, 78, -0.95, 0.58, 13, transformed ? '#bae6fd' : '#ffffff', '#f97316', 0.86);
+      }
+    }
+  }
+}
+
 export function renderFighter(ctx: CanvasRenderingContext2D, f: FighterState, groundY: number): void {
   // Afterimage ghost trails (dash & transformed movement/attacks)
   for (const ghost of f.afterimages) {
@@ -1107,6 +1592,8 @@ export function renderFighter(ctx: CanvasRenderingContext2D, f: FighterState, gr
     });
     if (f.id === 'nightfall') {
       drawNightfall(ctx, { ...f, transformed: ghost.transformed }, ghostPose, true);
+    } else if (f.id === 'scarlet') {
+      drawScarlet(ctx, { ...f, transformed: ghost.transformed }, ghostPose, true);
     } else {
       drawDaybreak(ctx, { ...f, transformed: ghost.transformed }, ghostPose, true);
     }
@@ -1125,8 +1612,13 @@ export function renderFighter(ctx: CanvasRenderingContext2D, f: FighterState, gr
 
   if (f.transformed) {
     ctx.save();
-    const r = 48 + Math.sin(f.animTime * 9) * 8;
-    ctx.strokeStyle = f.id === 'nightfall' ? 'rgba(255, 50, 75, 0.75)' : 'rgba(253, 224, 71, 0.85)';
+    const r = f.id === 'scarlet' ? 54 + Math.sin(f.animTime * 10) * 9 : 48 + Math.sin(f.animTime * 9) * 8;
+    ctx.strokeStyle =
+      f.id === 'nightfall'
+        ? 'rgba(255, 50, 75, 0.75)'
+        : f.id === 'scarlet'
+        ? 'rgba(249, 115, 22, 0.85)'
+        : 'rgba(253, 224, 71, 0.85)';
     ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.ellipse(0, -2, r, 11, 0, 0, Math.PI * 2);
@@ -1137,6 +1629,8 @@ export function renderFighter(ctx: CanvasRenderingContext2D, f: FighterState, gr
   const pose = computePose(f);
   if (f.id === 'nightfall') {
     drawNightfall(ctx, f, pose, false);
+  } else if (f.id === 'scarlet') {
+    drawScarlet(ctx, f, pose, false);
   } else {
     drawDaybreak(ctx, f, pose, false);
   }
@@ -1147,8 +1641,18 @@ export function renderFighter(ctx: CanvasRenderingContext2D, f: FighterState, gr
     const a = f.guardFlash > 0 ? Math.min(0.92, f.guardFlash * 4.5) : 0.3;
     const gx = 40;
     const gy = f.crouching ? -72 : -112;
-    ctx.strokeStyle = f.id === 'nightfall' ? `rgba(248, 113, 113, ${a})` : `rgba(56, 189, 248, ${a})`;
-    ctx.fillStyle = f.id === 'nightfall' ? `rgba(248, 113, 113, ${a * 0.22})` : `rgba(56, 189, 248, ${a * 0.25})`;
+    ctx.strokeStyle =
+      f.id === 'nightfall'
+        ? `rgba(248, 113, 113, ${a})`
+        : f.id === 'scarlet'
+        ? `rgba(251, 146, 60, ${a})`
+        : `rgba(56, 189, 248, ${a})`;
+    ctx.fillStyle =
+      f.id === 'nightfall'
+        ? `rgba(248, 113, 113, ${a * 0.22})`
+        : f.id === 'scarlet'
+        ? `rgba(251, 146, 60, ${a * 0.24})`
+        : `rgba(56, 189, 248, ${a * 0.25})`;
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(gx - 8, gy - 34);
