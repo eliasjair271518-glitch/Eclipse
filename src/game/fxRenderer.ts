@@ -3,7 +3,7 @@ import { GROUND_Y, Projectile, UltimateSequence, WORLD_HEIGHT, WORLD_WIDTH } fro
 export function renderProjectile(ctx: CanvasRenderingContext2D, proj: Projectile, time: number): void {
   ctx.save();
   ctx.translate(proj.x, proj.y);
-  ctx.scale(proj.facing, 1);
+  ctx.scale(proj.facing * 1.22, 1.22);
 
   if (proj.fighterId === 'nightfall') {
     // Tajo Sombrío — dark-crimson crescent slash wave

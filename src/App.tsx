@@ -1,9 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Gamepad2, Infinity as InfinityIcon, RotateCcw, Smartphone, Volume2, VolumeX, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Gamepad2,
+  Infinity as InfinityIcon,
+  RotateCcw,
+  SlidersHorizontal,
+  Smartphone,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { PortraitAvatar } from './components/PortraitAvatar';
 import { SpecialBtnKind, TouchControls } from './components/TouchControls';
 import { soundEngine } from './game/audio';
 import { FightingEngine } from './game/engine';
+import {
+  ALL_SPRITE_ACTIONS,
+  FighterSpriteCalibration,
+  MissingSpritesReport,
+  spriteLoader,
+} from './game/spriteLoader';
 import {
   AttackKind,
   FIGHTER_PROFILES,
@@ -143,6 +161,21 @@ export function App() {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 960;
   });
+  const [showSpritePanel, setShowSpritePanel] = useState(false);
+  const [calTarget, setCalTarget] = useState<FighterId>('nightfall');
+  const [calValues, setCalValues] = useState<Record<FighterId, FighterSpriteCalibration>>(() =>
+    spriteLoader.getAllCalibrations()
+  );
+  const [missingReport, setMissingReport] = useState<MissingSpritesReport>(() =>
+    spriteLoader.getMissingReport()
+  );
+  const [copiedCal, setCopiedCal] = useState(false);
+
+  useEffect(() => {
+    return spriteLoader.subscribe(() => {
+      setMissingReport(spriteLoader.getMissingReport());
+    });
+  }, []);
 
   useEffect(() => {
     const checkOrientation = () => {
@@ -271,6 +304,51 @@ export function App() {
   const handleSpecialPress = (kind: SpecialBtnKind, pressed: boolean) => {
     soundEngine.unlock();
     engineRef.current?.setInputKey(kind, pressed);
+  };
+
+  const handleOpenSpritePanel = () => {
+    setCalTarget(hud.p1.id);
+    setCalValues(spriteLoader.getAllCalibrations());
+    setMissingReport(spriteLoader.getMissingReport());
+    setShowSpritePanel((prev) => !prev);
+  };
+
+  const handleCalChange = (field: 'scale' | 'offsetY', value: number) => {
+    spriteLoader.setCalibration(calTarget, { [field]: value });
+    setCalValues(spriteLoader.getAllCalibrations());
+    setCopiedCal(false);
+  };
+
+  const handleCalReset = () => {
+    spriteLoader.resetCalibration(calTarget);
+    setCalValues(spriteLoader.getAllCalibrations());
+    setCopiedCal(false);
+  };
+
+  const handleCopyCal = async () => {
+    const all = spriteLoader.getAllCalibrations();
+    const snippet = `export const DEFAULT_CALIBRATION = {\n${ROSTER.map(
+      (id) =>
+        `  ${id}: { baseHeight: ${all[id].baseHeight}, scale: ${all[id].scale.toFixed(2)}, offsetY: ${Math.round(
+          all[id].offsetY
+        )} },`
+    ).join('\n')}\n};`;
+    try {
+      await navigator.clipboard.writeText(snippet);
+      setCopiedCal(true);
+      window.setTimeout(() => setCopiedCal(false), 1800);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = snippet;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      setCopiedCal(true);
+      window.setTimeout(() => setCopiedCal(false), 1800);
+    }
   };
 
   const p1HpPct = Math.max(0, Math.min(100, (hud.p1.hp / hud.p1.maxHp) * 100));
@@ -666,6 +744,19 @@ export function App() {
                   >
                     <Gamepad2 className="h-3 w-3" />
                   </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenSpritePanel}
+                    aria-label="Calibrar sprites y escala"
+                    className={`flex cursor-pointer items-center gap-1 border px-2 py-1 text-[10px] font-medium backdrop-blur-sm whitespace-nowrap shrink-0 transition-colors sm:text-xs ${
+                      showSpritePanel
+                        ? 'border-sky-300/90 bg-sky-500/30 text-sky-100'
+                        : 'border-white/20 bg-black/58 text-slate-300 hover:border-white/50 hover:text-white'
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-3 w-3" />
+                    <span className="hidden sm:inline">Sprites</span>
+                  </button>
                 </div>
 
                 {/* Rival Behavior Segmented Toggle */}
@@ -689,6 +780,110 @@ export function App() {
                   ))}
                 </div>
               </div>
+
+              {/* Collapsible Quick Calibration Panel: Sprites / Escala */}
+              {showSpritePanel && (
+                <div className="pointer-events-auto mt-2 w-[min(276px,92vw)] border border-white/25 bg-[#0b0912]/90 p-2.5 text-[11px] text-slate-100 shadow-2xl backdrop-blur-md">
+                  <div className="mb-2 flex items-center justify-between border-b border-white/15 pb-1.5">
+                    <span className="font-display text-xs font-bold tracking-wider text-amber-300">
+                      SPRITES / ESCALA
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Cerrar panel"
+                      onClick={() => setShowSpritePanel(false)}
+                      className="cursor-pointer p-0.5 text-slate-400 hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="mb-2 grid grid-cols-3 gap-1">
+                    {ROSTER.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setCalTarget(id)}
+                        className={`cursor-pointer border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide transition-colors ${
+                          calTarget === id
+                            ? 'border-amber-300 bg-amber-400/25 text-amber-200'
+                            : 'border-white/15 bg-black/40 text-slate-300 hover:border-white/40'
+                        }`}
+                      >
+                        {FIGHTER_PROFILES[id].name}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block">
+                      <div className="mb-0.5 flex justify-between text-[10px]">
+                        <span className="text-slate-300">Escala</span>
+                        <span className="font-mono-num font-bold text-white">
+                          {calValues[calTarget].scale.toFixed(2)}x
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={1.5}
+                        step={0.01}
+                        value={calValues[calTarget].scale}
+                        onChange={(e) => handleCalChange('scale', parseFloat(e.target.value))}
+                        className="h-1.5 w-full cursor-pointer accent-amber-400"
+                      />
+                    </label>
+
+                    <label className="block">
+                      <div className="mb-0.5 flex justify-between text-[10px]">
+                        <span className="text-slate-300">Offset Y</span>
+                        <span className="font-mono-num font-bold text-white">
+                          {Math.round(calValues[calTarget].offsetY)} px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-120}
+                        max={120}
+                        step={1}
+                        value={calValues[calTarget].offsetY}
+                        onChange={(e) => handleCalChange('offsetY', parseFloat(e.target.value))}
+                        className="h-1.5 w-full cursor-pointer accent-sky-400"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="mt-2 border-t border-white/12 pt-1.5 text-[10px] text-slate-300">
+                    <div className="flex items-center justify-between">
+                      <span>Sprites cargados:</span>
+                      <span className="font-mono-num font-bold text-emerald-300">
+                        {missingReport.loaded[calTarget].length}/{ALL_SPRITE_ACTIONS.length}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[9px] text-slate-400">
+                      Activos: {missingReport.loaded[calTarget].join(', ') || 'ninguno'}
+                    </p>
+                  </div>
+
+                  <div className="mt-2 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleCopyCal}
+                      className="flex flex-1 cursor-pointer items-center justify-center gap-1 border border-amber-300/60 bg-amber-500/20 px-2 py-1 text-[10px] font-semibold text-amber-100 hover:bg-amber-500/35"
+                    >
+                      {copiedCal ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                      {copiedCal ? 'Copiado' : 'Copiar valores'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCalReset}
+                      className="cursor-pointer border border-white/20 bg-black/50 px-2 py-1 text-[10px] text-slate-300 hover:border-white/50 hover:text-white"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Awakening / Training Banner */}

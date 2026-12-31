@@ -158,8 +158,8 @@ export interface AttackSpec {
   forwardStep: number;
 }
 
-// Hitboxes are defined in unscaled fighter-local units (fighter rendered at FIGHTER_SCALE = 1.32)
-export const FIGHTER_SCALE = 1.32;
+// Hitboxes are defined in unscaled fighter-local units (scaled to match 55%-65% anime sprites)
+export const FIGHTER_SCALE = 2.15;
 
 export const ATTACK_DATA: Record<FighterId, Record<AttackKind, AttackSpec>> = {
   nightfall: {
@@ -564,9 +564,9 @@ export interface HudSnapshot {
 
 export const WORLD_WIDTH = 1280;
 export const WORLD_HEIGHT = 720;
-export const GROUND_Y = 598;
-export const STAGE_MIN_X = 96;
-export const STAGE_MAX_X = WORLD_WIDTH - 96;
+export const GROUND_Y = 606;
+export const STAGE_MIN_X = 128;
+export const STAGE_MAX_X = WORLD_WIDTH - 128;
 export const GRAVITY = 1980;
 export const SP_COST = 25;
 export const TRANSFORM_THRESHOLD = 50;

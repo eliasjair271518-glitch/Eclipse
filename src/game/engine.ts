@@ -2,6 +2,7 @@ import { soundEngine } from './audio';
 import { renderFighter } from './fighterRenderer';
 import { renderProjectile, renderUltimateBackdrop, renderUltimateForeground } from './fxRenderer';
 import { renderStage } from './stageRenderer';
+import { FighterSpriteCalibration, MissingSpritesReport, spriteLoader } from './spriteLoader';
 import {
   ATTACK_DATA,
   AttackKind,
@@ -76,8 +77,8 @@ function createFighter(id: FighterId, side: 'p1' | 'p2', x: number, facing: 1 | 
 }
 
 function getHurtbox(f: FighterState): Rect {
-  const w = 54 * FIGHTER_SCALE;
-  const h = (f.crouching ? 104 : 154) * FIGHTER_SCALE;
+  const w = 116;
+  const h = f.crouching ? 255 : 365;
   return {
     x: f.x - w / 2,
     y: f.y - h,
@@ -196,8 +197,10 @@ export class FightingEngine {
     this.ctx = context;
     this.onHudUpdate = onHudUpdate;
 
-    this.p1 = createFighter('nightfall', 'p1', 420, 1, 60);
-    this.p2 = createFighter('daybreak', 'p2', 860, -1, 50);
+    spriteLoader.preloadAll();
+
+    this.p1 = createFighter('nightfall', 'p1', 350, 1, 60);
+    this.p2 = createFighter('daybreak', 'p2', 930, -1, 50);
 
     this.resize();
   }
@@ -242,8 +245,8 @@ export class FightingEngine {
     this.floatingNumbers = [];
     this.projectiles = [];
     this.ult = createEmptyUltimate();
-    this.p1 = createFighter('nightfall', 'p1', 390, 1, 60);
-    this.p2 = createFighter('daybreak', 'p2', 890, -1, 60);
+    this.p1 = createFighter('nightfall', 'p1', 340, 1, 60);
+    this.p2 = createFighter('daybreak', 'p2', 940, -1, 60);
     this.focusX = WORLD_WIDTH / 2;
     this.screenFlash = 0;
     this.hitstopTimer = 0;
@@ -253,8 +256,8 @@ export class FightingEngine {
     const resolvedRival: FighterId =
       rivalId ?? (playerId === 'nightfall' ? 'daybreak' : playerId === 'daybreak' ? 'nightfall' : 'nightfall');
     this.mode = 'TRAINING';
-    this.p1 = createFighter(playerId, 'p1', 390, 1, this.infiniteEnergy ? 100 : 60);
-    this.p2 = createFighter(resolvedRival, 'p2', 890, -1, 50);
+    this.p1 = createFighter(playerId, 'p1', 340, 1, this.infiniteEnergy ? 100 : 60);
+    this.p2 = createFighter(resolvedRival, 'p2', 940, -1, 50);
     this.particles = [];
     this.floatingNumbers = [];
     this.projectiles = [];
@@ -277,8 +280,8 @@ export class FightingEngine {
   public resetTraining(): void {
     const playerId = this.p1.id;
     const rivalId = this.p2.id;
-    this.p1 = createFighter(playerId, 'p1', 390, 1, this.infiniteEnergy ? 100 : 60);
-    this.p2 = createFighter(rivalId, 'p2', 890, -1, 50);
+    this.p1 = createFighter(playerId, 'p1', 340, 1, this.infiniteEnergy ? 100 : 60);
+    this.p2 = createFighter(rivalId, 'p2', 940, -1, 50);
     this.particles = [];
     this.floatingNumbers = [];
     this.projectiles = [];
@@ -314,6 +317,22 @@ export class FightingEngine {
     const muted = soundEngine.toggleMute();
     this.emitHud();
     return muted;
+  }
+
+  public getSpriteCalibration(id: FighterId): FighterSpriteCalibration {
+    return spriteLoader.getCalibration(id);
+  }
+
+  public setSpriteCalibration(id: FighterId, partial: Partial<FighterSpriteCalibration>): void {
+    spriteLoader.setCalibration(id, partial);
+  }
+
+  public resetSpriteCalibration(id?: FighterId): void {
+    spriteLoader.resetCalibration(id);
+  }
+
+  public getMissingSpritesReport(): MissingSpritesReport {
+    return spriteLoader.getMissingReport();
   }
 
   public setInputKey(key: keyof InputState, pressed: boolean): void {
@@ -492,23 +511,23 @@ export class FightingEngine {
 
     // 'ia' sparring partner using only standalone A/B/C/D attacks
     this.p2.aiTimer -= dt;
-    const threatIncoming = this.p1.attackKind !== null && absDist < 260;
+    const threatIncoming = this.p1.attackKind !== null && absDist < 340;
 
     if (this.p2.aiTimer <= 0) {
       this.p2.aiTimer = 0.35 + Math.random() * 0.45;
       const roll = Math.random();
       if (threatIncoming && roll < 0.48) {
         this.p2.aiDecision = 'guard';
-      } else if (absDist > 235) {
+      } else if (absDist > 310) {
         this.p2.aiDecision = roll < 0.8 ? 'approach' : 'idle';
-      } else if (absDist < 125) {
+      } else if (absDist < 180) {
         this.p2.aiDecision = roll < 0.45 ? 'retreat' : 'guard';
       } else {
         this.p2.aiDecision = roll < 0.45 ? 'approach' : roll < 0.72 ? 'retreat' : 'idle';
       }
 
       if (this.p2.action === 'idle' || this.p2.action === 'walk') {
-        if (absDist < 210 && roll < 0.56) {
+        if (absDist < 285 && roll < 0.56) {
           const atkRoll = Math.random();
           if (atkRoll < 0.28) this.p2Pressed.a = true;
           else if (atkRoll < 0.54) this.p2Pressed.c = true;
@@ -550,7 +569,7 @@ export class FightingEngine {
       if (f.energy <= 0) {
         f.transformed = false;
         const fadeColor = f.id === 'nightfall' ? '#dc2626' : f.id === 'scarlet' ? '#f97316' : '#fde047';
-        this.spawnBurst(f.x, f.y - 110, fadeColor, 12, 'shard');
+        this.spawnBurst(f.x, f.y - 210, fadeColor, 14, 'shard');
       }
     }
 
@@ -741,10 +760,10 @@ export class FightingEngine {
     if (this.rivalMode === 'guardia' && defender.side === 'p2') {
       return true;
     }
-    const incomingProj = this.projectiles.some((p) => p.ownerSide !== defender.side && Math.abs(p.x - defender.x) < 320);
+    const incomingProj = this.projectiles.some((p) => p.ownerSide !== defender.side && Math.abs(p.x - defender.x) < 380);
     if (incomingProj) return true;
     const dist = Math.abs(defender.x - attacker.x);
-    return (attacker.attackKind !== null || attacker.action === 'attack_sp') && dist < 290;
+    return (attacker.attackKind !== null || attacker.action === 'attack_sp') && dist < 355;
   }
 
   private startAttack(f: FighterState, kind: AttackKind): void {
@@ -796,11 +815,11 @@ export class FightingEngine {
       id: this.nextProjectileId++,
       ownerSide: f.side,
       fighterId: f.id,
-      x: f.x + f.facing * 68,
-      y: f.y - (f.crouching ? 88 : 126),
+      x: f.x + f.facing * 124,
+      y: f.y - (f.crouching ? 150 : 228),
       vx: f.facing * speed,
-      w,
-      h,
+      w: Math.round(w * 1.25),
+      h: Math.round(h * 1.25),
       facing: f.facing,
       damage: dmg,
       chipDamage: Math.round(dmg * 0.16),
@@ -815,7 +834,7 @@ export class FightingEngine {
     });
 
     const flashColor = isNight ? '#ff2e4c' : isDay ? '#fef08a' : '#f97316';
-    this.spawnBurst(f.x + f.facing * 62, f.y - 122, flashColor, 10, isDay ? 'shard' : 'spark');
+    this.spawnBurst(f.x + f.facing * 116, f.y - 224, flashColor, 14, isDay ? 'shard' : 'spark');
     this.screenShake = 6;
   }
 
@@ -1053,38 +1072,38 @@ export class FightingEngine {
     const defender = this.ult.attackerSide === 'p1' ? this.p2 : this.p1;
     const t = this.ult.timer;
     const tx = this.ult.targetX;
-    const ty = GROUND_Y - 125;
+    const ty = GROUND_Y - 215;
 
     if (this.ult.fighterId === 'nightfall') {
       // Eclipse Total: teleport right in front of rival, 5 rapid slashes, then huge burst
       if (this.ult.hitsDone === 0 && t >= 0.08) {
         this.ult.hitsDone = 1;
         const dir: 1 | -1 = attacker.x <= tx ? 1 : -1;
-        attacker.x = Math.max(STAGE_MIN_X, Math.min(STAGE_MAX_X, tx - dir * 108));
+        attacker.x = Math.max(STAGE_MIN_X, Math.min(STAGE_MAX_X, tx - dir * 168));
         attacker.facing = dir;
-        this.spawnBurst(attacker.x, GROUND_Y - 110, '#ff1e42', 14, 'smoke');
-        this.ult.slashMarks.push({ x: tx, y: ty, angle: -0.45, length: 180, life: 1 });
+        this.spawnBurst(attacker.x, GROUND_Y - 200, '#ff1e42', 18, 'smoke');
+        this.ult.slashMarks.push({ x: tx, y: ty, angle: -0.45, length: 240, life: 1 });
         this.dealUltimateHit(attacker, defender, 44, tx, ty, false);
       } else if (this.ult.hitsDone === 1 && t >= 0.22) {
         this.ult.hitsDone = 2;
-        this.ult.slashMarks.push({ x: tx + 10, y: ty - 14, angle: 0.65, length: 195, life: 1 });
-        this.dealUltimateHit(attacker, defender, 44, tx + 12, ty - 12, false);
+        this.ult.slashMarks.push({ x: tx + 16, y: ty - 28, angle: 0.65, length: 265, life: 1 });
+        this.dealUltimateHit(attacker, defender, 44, tx + 16, ty - 28, false);
       } else if (this.ult.hitsDone === 2 && t >= 0.36) {
         this.ult.hitsDone = 3;
-        this.ult.slashMarks.push({ x: tx - 8, y: ty + 18, angle: -1.12, length: 205, life: 1 });
-        this.dealUltimateHit(attacker, defender, 44, tx - 8, ty + 18, false);
+        this.ult.slashMarks.push({ x: tx - 14, y: ty + 32, angle: -1.12, length: 280, life: 1 });
+        this.dealUltimateHit(attacker, defender, 44, tx - 14, ty + 32, false);
       } else if (this.ult.hitsDone === 3 && t >= 0.5) {
         this.ult.hitsDone = 4;
-        this.ult.slashMarks.push({ x: tx + 4, y: ty - 4, angle: 0.06, length: 220, life: 1 });
-        this.dealUltimateHit(attacker, defender, 44, tx + 6, ty, false);
+        this.ult.slashMarks.push({ x: tx + 8, y: ty - 8, angle: 0.06, length: 295, life: 1 });
+        this.dealUltimateHit(attacker, defender, 44, tx + 8, ty, false);
       } else if (this.ult.hitsDone === 4 && t >= 0.64) {
         this.ult.hitsDone = 5;
-        this.ult.slashMarks.push({ x: tx, y: ty, angle: 1.32, length: 235, life: 1 });
-        this.dealUltimateHit(attacker, defender, 44, tx, ty - 6, false);
+        this.ult.slashMarks.push({ x: tx, y: ty, angle: 1.32, length: 315, life: 1 });
+        this.dealUltimateHit(attacker, defender, 44, tx, ty - 12, false);
       } else if (this.ult.hitsDone === 5 && t >= 0.92) {
         this.ult.hitsDone = 6;
-        this.ult.slashMarks.push({ x: tx, y: ty, angle: -0.78, length: 320, life: 1.25 });
-        this.ult.slashMarks.push({ x: tx, y: ty, angle: 0.78, length: 320, life: 1.25 });
+        this.ult.slashMarks.push({ x: tx, y: ty, angle: -0.78, length: 420, life: 1.25 });
+        this.ult.slashMarks.push({ x: tx, y: ty, angle: 0.78, length: 420, life: 1.25 });
         this.dealUltimateHit(attacker, defender, 118, tx, ty, true);
       }
     } else if (this.ult.fighterId === 'daybreak') {
@@ -1111,7 +1130,7 @@ export class FightingEngine {
       // Danza de las Nueve Colas: swift fiery dash + 4 erupting flame pillars around rival
       if (t >= 0.08 && t <= 0.42) {
         const dir: 1 | -1 = attacker.x <= tx ? 1 : -1;
-        const targetStandX = Math.max(STAGE_MIN_X, Math.min(STAGE_MAX_X, tx - dir * 96));
+        const targetStandX = Math.max(STAGE_MIN_X, Math.min(STAGE_MAX_X, tx - dir * 158));
         attacker.x += (targetStandX - attacker.x) * Math.min(1, dt * 11);
         attacker.facing = dir;
         if (Math.random() < 0.85) {
@@ -1187,10 +1206,10 @@ export class FightingEngine {
 
     this.particles.push({
       x: f.x,
-      y: f.y - 115,
+      y: f.y - 210,
       vx: 0,
       vy: 0,
-      size: 32,
+      size: 48,
       alpha: 0.95,
       life: 0,
       maxLife: 0.48,
@@ -1199,25 +1218,25 @@ export class FightingEngine {
       rotation: 0,
       vRot: 0,
       gravity: 0,
-      strokeWidth: 9,
+      strokeWidth: 10,
     });
     if (f.id === 'scarlet') {
-      this.spawnBurst(f.x, f.y - 118, '#f97316', 24, 'spark');
-      this.spawnBurst(f.x, f.y - 118, '#fbbf24', 18, 'shard');
-      this.spawnBurst(f.x, f.y - 118, '#bae6fd', 12, 'spark');
+      this.spawnBurst(f.x, f.y - 210, '#f97316', 26, 'spark');
+      this.spawnBurst(f.x, f.y - 210, '#fbbf24', 20, 'shard');
+      this.spawnBurst(f.x, f.y - 210, '#bae6fd', 14, 'spark');
     } else {
-      this.spawnBurst(f.x, f.y - 118, f.id === 'nightfall' ? '#ff2e4c' : '#fde047', 26, f.id === 'daybreak' ? 'feather' : 'shard');
-      this.spawnBurst(f.x, f.y - 118, f.id === 'nightfall' ? '#0b0408' : '#38bdf8', 18, 'spark');
+      this.spawnBurst(f.x, f.y - 210, f.id === 'nightfall' ? '#ff2e4c' : '#fde047', 28, f.id === 'daybreak' ? 'feather' : 'shard');
+      this.spawnBurst(f.x, f.y - 210, f.id === 'nightfall' ? '#0b0408' : '#38bdf8', 20, 'spark');
     }
     this.emitHud();
   }
 
   private resolvePushboxes(): void {
-    const minDist = 86;
+    const minDist = 148;
     const dx = this.p2.x - this.p1.x;
     const absDx = Math.abs(dx);
     const dy = Math.abs(this.p2.y - this.p1.y);
-    if (absDx < minDist && dy < 145) {
+    if (absDx < minDist && dy < 280) {
       const overlap = (minDist - absDx) / 2;
       const dir = dx >= 0 ? 1 : -1;
       this.p1.x = Math.max(STAGE_MIN_X, Math.min(STAGE_MAX_X, this.p1.x - dir * overlap));
@@ -1428,11 +1447,11 @@ export class FightingEngine {
       ? '#ff2e4c'
       : '#18060c';
     this.particles.push({
-      x: f.x + (Math.random() - 0.5) * 92,
-      y: f.y - 14 - Math.random() * 126,
-      vx: (Math.random() - 0.5) * 58,
-      vy: -(95 + Math.random() * 150),
-      size: isLight ? 4 + Math.random() * 4 : isFire ? 4.5 + Math.random() * 5 : 5 + Math.random() * 6,
+      x: f.x + (Math.random() - 0.5) * 168,
+      y: f.y - 20 - Math.random() * 340,
+      vx: (Math.random() - 0.5) * 66,
+      vy: -(110 + Math.random() * 170),
+      size: isLight ? 5.5 + Math.random() * 5 : isFire ? 6 + Math.random() * 6 : 6.5 + Math.random() * 7,
       alpha: 0.88,
       life: 0,
       maxLife: 0.44 + Math.random() * 0.26,
