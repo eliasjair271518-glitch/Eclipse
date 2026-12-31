@@ -1,0 +1,6 @@
+{
+  "name": "ECLIPSE — Nightfall vs Daybreak",
+  "description": "Juego de lucha 2D estilo anime y KOF en HTML5 Canvas con Nightfall y Daybreak, combos, transformaciones y modo Entrenamiento.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

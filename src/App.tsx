@@ -1,0 +1,619 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Gamepad2, RotateCcw, Smartphone, Volume2, VolumeX, X } from 'lucide-react';
+import { PortraitAvatar } from './components/PortraitAvatar';
+import { TouchControls } from './components/TouchControls';
+import { soundEngine } from './game/audio';
+import { FightingEngine } from './game/engine';
+import {
+  AttackKind,
+  FIGHTER_PROFILES,
+  FighterId,
+  HudSnapshot,
+  InputState,
+  RivalMode,
+  ScreenMode,
+  TRANSFORM_THRESHOLD,
+} from './game/types';
+
+const INITIAL_HUD: HudSnapshot = {
+  p1: {
+    id: 'nightfall',
+    name: 'NIGHTFALL',
+    hp: 1000,
+    displayHp: 1000,
+    maxHp: 1000,
+    energy: 60,
+    maxEnergy: 100,
+    transformed: false,
+    awakenedTitle: 'Bestia de Sombra',
+  },
+  p2: {
+    id: 'daybreak',
+    name: 'DAYBREAK',
+    hp: 1050,
+    displayHp: 1050,
+    maxHp: 1050,
+    energy: 50,
+    maxEnergy: 100,
+    transformed: false,
+    awakenedTitle: 'Alba Despertada',
+    blocking: false,
+  },
+  rivalMode: 'quieto',
+  muted: false,
+  banner: null,
+};
+
+const KEY_MAP: Record<string, keyof InputState> = {
+  KeyA: 'left',
+  ArrowLeft: 'left',
+  KeyD: 'right',
+  ArrowRight: 'right',
+  KeyW: 'up',
+  ArrowUp: 'up',
+  KeyS: 'down',
+  ArrowDown: 'down',
+  KeyJ: 'a',
+  KeyK: 'b',
+  KeyL: 'c',
+  KeyU: 'd',
+  KeyI: 'transform',
+};
+
+function StatBar({ label, value, colorClass }: { label: string; value: number; colorClass: string }) {
+  return (
+    <div className="flex items-center gap-2 text-[11px] sm:gap-3 sm:text-xs">
+      <span className="w-14 text-slate-300 sm:w-16">{label}</span>
+      <div className="flex flex-1 gap-1">
+        {[1, 2, 3, 4, 5].map((pip) => (
+          <div
+            key={pip}
+            className={`h-1.5 flex-1 rounded-sm ${pip <= value ? colorClass : 'bg-white/12'}`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const engineRef = useRef<FightingEngine | null>(null);
+
+  const [screen, setScreen] = useState<ScreenMode>('MENU');
+  const [selectedFighter, setSelectedFighter] = useState<FighterId>('nightfall');
+  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [isPortraitMobile, setIsPortraitMobile] = useState(false);
+  const [portraitNoticeDismissed, setPortraitNoticeDismissed] = useState(false);
+  const [showTouchPad, setShowTouchPad] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 960;
+  });
+
+  useEffect(() => {
+    const checkOrientation = () => {
+      const portrait = window.innerHeight > window.innerWidth && window.innerWidth < 900;
+      setIsPortraitMobile(portrait);
+      if (!portrait) {
+        setPortraitNoticeDismissed(false);
+      }
+      engineRef.current?.resize();
+    };
+    checkOrientation();
+    window.addEventListener('resize', checkOrientation);
+    window.addEventListener('orientationchange', checkOrientation);
+    return () => {
+      window.removeEventListener('resize', checkOrientation);
+      window.removeEventListener('orientationchange', checkOrientation);
+    };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const engine = new FightingEngine(canvas, (snapshot) => {
+      setHud(snapshot);
+    });
+    engineRef.current = engine;
+    engine.start();
+
+    const handleResize = () => engine.resize();
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      engine.destroy();
+      engineRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (screen !== 'TRAINING') {
+      engineRef.current?.clearInputs();
+      return;
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mapped = KEY_MAP[e.code];
+      if (!mapped) return;
+      if (e.code.startsWith('Arrow') || e.code === 'Space') {
+        e.preventDefault();
+      }
+      soundEngine.unlock();
+      engineRef.current?.setInputKey(mapped, true);
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const mapped = KEY_MAP[e.code];
+      if (!mapped) return;
+      engineRef.current?.setInputKey(mapped, false);
+    };
+
+    const onBlur = () => {
+      engineRef.current?.clearInputs();
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [screen]);
+
+  const handleOpenSelect = () => {
+    soundEngine.unlock();
+    soundEngine.playUiConfirm();
+    setScreen('SELECT');
+  };
+
+  const handleStartTraining = (fighter: FighterId) => {
+    soundEngine.unlock();
+    soundEngine.playUiConfirm();
+    setSelectedFighter(fighter);
+    engineRef.current?.startTraining(fighter);
+    setScreen('TRAINING');
+  };
+
+  const handleBackToMenu = () => {
+    soundEngine.playUiConfirm();
+    engineRef.current?.setAmbientMode();
+    setScreen('MENU');
+  };
+
+  const handleReset = () => {
+    engineRef.current?.resetTraining();
+  };
+
+  const handleRivalMode = (mode: RivalMode) => {
+    engineRef.current?.setRivalMode(mode);
+  };
+
+  const handleToggleMute = () => {
+    engineRef.current?.toggleMute();
+  };
+
+  const handleAttackPress = (kind: AttackKind, pressed: boolean) => {
+    soundEngine.unlock();
+    engineRef.current?.setInputKey(kind, pressed);
+  };
+
+  const p1HpPct = Math.max(0, Math.min(100, (hud.p1.hp / hud.p1.maxHp) * 100));
+  const p1TrailPct = Math.max(0, Math.min(100, (hud.p1.displayHp / hud.p1.maxHp) * 100));
+  const p2HpPct = Math.max(0, Math.min(100, (hud.p2.hp / hud.p2.maxHp) * 100));
+  const p2TrailPct = Math.max(0, Math.min(100, (hud.p2.displayHp / hud.p2.maxHp) * 100));
+  const p1EnergyReady = hud.p1.energy >= TRANSFORM_THRESHOLD;
+
+  return (
+    <div className="relative flex h-[100dvh] w-screen items-center justify-center overflow-hidden bg-[#050409] text-slate-100">
+      {/* Subtle Portrait Orientation Notice (non-blocking, dismissible) */}
+      {isPortraitMobile && !portraitNoticeDismissed && (
+        <div className="fixed inset-x-4 top-4 z-50 flex items-center justify-between gap-3 border border-amber-300/35 bg-[#12101a]/92 px-3.5 py-2.5 text-xs text-slate-100 shadow-xl backdrop-blur-md">
+          <div className="flex items-center gap-2.5">
+            <Smartphone className="h-4 w-4 shrink-0 rotate-90 text-amber-300" />
+            <span>Gira tu teléfono a horizontal para aprovechar la pantalla 16:9.</span>
+          </div>
+          <button
+            type="button"
+            aria-label="Cerrar aviso"
+            onClick={() => setPortraitNoticeDismissed(true)}
+            className="shrink-0 p-1 text-slate-400 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Strict 16:9 Landscape Game Frame — scales cleanly to max screen space with zero scroll */}
+      <div className="relative h-[min(56.25vw,100dvh)] w-[min(100vw,177.7778dvh)] overflow-hidden bg-[#09090f] shadow-[0_0_90px_rgba(0,0,0,0.92)]">
+        {/* Live 60 FPS Canvas Arena */}
+        <canvas ref={canvasRef} className="block h-full w-full" />
+
+        {/* 1. MENÚ PRINCIPAL MINIMALISTA */}
+        {screen === 'MENU' && (
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-between bg-gradient-to-b from-[#08060e]/82 via-[#09070f]/30 to-[#08060e]/82 px-6 py-[7%]">
+            <div className="animate-menu-rise flex flex-col items-center text-center">
+              <h1 className="font-display text-[clamp(3.2rem,9.5vw,7.5rem)] font-extrabold italic leading-none tracking-[0.06em] text-white drop-shadow-[0_6px_30px_rgba(0,0,0,0.9)]">
+                <span className="bg-gradient-to-r from-red-500 via-white to-amber-300 bg-clip-text text-transparent">
+                  ECLIPSE
+                </span>
+              </h1>
+              <p className="mt-1 font-display text-[clamp(0.85rem,1.8vw,1.35rem)] font-semibold tracking-[0.26em] text-slate-200/90">
+                NIGHTFALL <span className="text-slate-500">·</span> DAYBREAK
+              </p>
+            </div>
+
+            <div className="animate-menu-rise pb-[3%]">
+              <button
+                type="button"
+                onClick={handleOpenSelect}
+                className="cursor-pointer border border-amber-300/65 bg-[#0d0a12]/82 px-[clamp(1.8rem,4vw,3.2rem)] py-[clamp(0.65rem,1.4vw,1.05rem)] font-display text-[clamp(1.1rem,2.4vw,1.7rem)] font-bold italic tracking-[0.18em] text-white shadow-[0_0_40px_rgba(220,38,38,0.22)] backdrop-blur-sm transition-all duration-150 hover:scale-[1.03] hover:border-white hover:bg-gradient-to-r hover:from-red-700/85 hover:via-[#1a1322]/90 hover:to-amber-600/85 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 whitespace-nowrap"
+              >
+                ENTRENAMIENTO
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 2. SELECCIÓN DE PERSONAJE */}
+        {screen === 'SELECT' && (
+          <div className="absolute inset-0 z-20 flex flex-col justify-between bg-[#07060d]/84 px-[4%] py-[3.5%] backdrop-blur-[3px]">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={handleBackToMenu}
+                className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-300 transition-colors hover:text-white sm:text-sm whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Menú
+              </button>
+              <h2 className="font-display text-[clamp(1.3rem,3vw,2.4rem)] font-extrabold italic tracking-[0.12em] text-white">
+                ELIGE TU LUCHADOR
+              </h2>
+              <div className="w-12 sm:w-16" aria-hidden="true" />
+            </div>
+
+            <div className="animate-select-in mx-auto my-auto grid w-full max-w-[82%] grid-cols-2 gap-[4%]">
+              {(['nightfall', 'daybreak'] as FighterId[]).map((id) => {
+                const profile = FIGHTER_PROFILES[id];
+                const isSelected = selectedFighter === id;
+                const isRed = id === 'nightfall';
+
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleStartTraining(id)}
+                    onMouseEnter={() => setSelectedFighter(id)}
+                    className={`group relative flex cursor-pointer flex-col overflow-hidden border text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 ${
+                      isRed
+                        ? isSelected
+                          ? 'border-red-500/85 bg-[#12090d]/92 shadow-[0_0_32px_rgba(220,38,38,0.28)]'
+                          : 'border-white/15 bg-[#0d0a10]/85 hover:border-red-500/70'
+                        : isSelected
+                        ? 'border-amber-400/85 bg-[#14110b]/92 shadow-[0_0_32px_rgba(245,158,11,0.26)]'
+                        : 'border-white/15 bg-[#0d0d12]/85 hover:border-amber-400/70'
+                    }`}
+                  >
+                    <div className="relative aspect-[16/10] w-full overflow-hidden">
+                      <PortraitAvatar
+                        fighterId={id}
+                        className="h-full w-full transition-transform duration-300 group-hover:scale-105"
+                        objectFitClass={
+                          isRed
+                            ? 'object-cover object-[50%_38%] scale-[1.55]'
+                            : 'object-cover object-[50%_15%] scale-[1.1]'
+                        }
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#09080e] via-[#09080e]/25 to-transparent" />
+                      <div className="absolute inset-x-0 bottom-0 p-[4%]">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span
+                            className={`font-display text-[clamp(1.3rem,3.4vw,2.8rem)] font-extrabold italic leading-none tracking-wide ${
+                              isRed ? 'text-red-400' : 'text-amber-300'
+                            }`}
+                          >
+                            {profile.name}
+                          </span>
+                          <span className="hidden text-[11px] font-medium text-slate-300 sm:inline whitespace-nowrap">
+                            {profile.title}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[10px] text-slate-300 sm:text-xs">{profile.specialty}</p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5 border-t border-white/10 px-[5%] py-[3.5%] sm:gap-2">
+                      <StatBar label="Velocidad" value={profile.stats.velocidad} colorClass={isRed ? 'bg-red-500' : 'bg-amber-400'} />
+                      <StatBar label="Ataque" value={profile.stats.ataque} colorClass={isRed ? 'bg-red-500' : 'bg-amber-400'} />
+                      <StatBar label="Alcance" value={profile.stats.alcance} colorClass={isRed ? 'bg-red-500' : 'bg-amber-400'} />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="text-center text-[10px] text-slate-400 sm:text-xs">
+              Pulsa un luchador para iniciar
+            </div>
+          </div>
+        )}
+
+        {/* 3. HUD DE ENTRENAMIENTO */}
+        {screen === 'TRAINING' && (
+          <>
+            {/* Top Classic KOF HUD inside 16:9 frame */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-20 px-[2.5%] pt-[2%]">
+              <div className="flex items-start gap-2 sm:gap-3.5">
+                {/* P1 Health & Energy */}
+                <div className="flex min-w-0 flex-1 items-start gap-2">
+                  <div
+                    className={`h-9 w-9 shrink-0 border sm:h-12 sm:w-12 md:h-14 md:w-14 ${
+                      hud.p1.transformed
+                        ? hud.p1.id === 'nightfall'
+                          ? 'border-red-400 shadow-[0_0_16px_rgba(239,68,68,0.65)]'
+                          : 'border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.65)]'
+                        : 'border-white/30'
+                    }`}
+                  >
+                    <PortraitAvatar
+                      fighterId={hud.p1.id}
+                      className="h-full w-full"
+                      objectFitClass={
+                        hud.p1.id === 'nightfall'
+                          ? 'object-cover object-[50%_28%] scale-[2.1]'
+                          : 'object-cover object-[50%_14%] scale-[1.45]'
+                      }
+                    />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-0.5 flex items-baseline justify-between gap-2">
+                      <span
+                        className={`font-display text-sm font-extrabold italic leading-none tracking-wide sm:text-xl ${
+                          hud.p1.id === 'nightfall' ? 'text-red-400' : 'text-amber-300'
+                        }`}
+                      >
+                        {hud.p1.name}
+                      </span>
+                      <span className="font-mono-num text-[10px] font-bold text-slate-200 sm:text-xs">
+                        {hud.p1.hp}
+                      </span>
+                    </div>
+
+                    <div className="relative h-3 w-full overflow-hidden border border-white/35 bg-black/75 -skew-x-12 sm:h-4">
+                      <div
+                        className="absolute inset-y-0 left-0 bg-amber-300/85 transition-[width] duration-75"
+                        style={{ width: `${p1TrailPct}%` }}
+                      />
+                      <div
+                        className={`absolute inset-y-0 left-0 ${
+                          hud.p1.id === 'nightfall'
+                            ? 'bg-gradient-to-r from-red-700 via-red-500 to-rose-400'
+                            : 'bg-gradient-to-r from-amber-600 via-amber-400 to-yellow-200'
+                        }`}
+                        style={{ width: `${p1HpPct}%` }}
+                      />
+                    </div>
+
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <div className="relative h-1.5 flex-1 overflow-hidden border border-white/25 bg-black/70 -skew-x-12 sm:h-2">
+                        <div
+                          className={`h-full transition-[width] duration-75 ${
+                            hud.p1.transformed
+                              ? hud.p1.id === 'nightfall'
+                                ? 'bg-gradient-to-r from-red-600 via-rose-400 to-white'
+                                : 'bg-gradient-to-r from-amber-500 via-yellow-200 to-sky-300'
+                              : p1EnergyReady
+                              ? hud.p1.id === 'nightfall'
+                                ? 'bg-gradient-to-r from-red-600 to-rose-400'
+                                : 'bg-gradient-to-r from-sky-500 to-amber-300'
+                              : 'bg-slate-400'
+                          }`}
+                          style={{ width: `${hud.p1.energy}%` }}
+                        />
+                        <div className="absolute inset-y-0 left-1/2 w-[1.5px] bg-white/85" />
+                      </div>
+                      <span
+                        className={`font-mono-num text-[9px] font-bold sm:text-[10px] whitespace-nowrap ${
+                          hud.p1.transformed ? 'text-white' : p1EnergyReady ? 'text-amber-300' : 'text-slate-400'
+                        }`}
+                      >
+                        {hud.p1.transformed ? 'MAX' : `${hud.p1.energy}%`}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Center VS */}
+                <div className="flex flex-col items-center pt-0.5">
+                  <div className="border border-white/20 bg-black/65 px-2 py-0.5 font-display text-[11px] font-bold italic tracking-[0.14em] text-slate-200 sm:px-3 sm:text-xs">
+                    VS
+                  </div>
+                  <span className="font-mono-num text-[9px] text-slate-300/85">∞</span>
+                </div>
+
+                {/* P2 Health & Energy (Mirrored) */}
+                <div className="flex min-w-0 flex-1 flex-row-reverse items-start gap-2">
+                  <div
+                    className={`h-9 w-9 shrink-0 border sm:h-12 sm:w-12 md:h-14 md:w-14 ${
+                      hud.p2.transformed
+                        ? hud.p2.id === 'nightfall'
+                          ? 'border-red-400 shadow-[0_0_16px_rgba(239,68,68,0.65)]'
+                          : 'border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.65)]'
+                        : 'border-white/30'
+                    }`}
+                  >
+                    <PortraitAvatar
+                      fighterId={hud.p2.id}
+                      className="h-full w-full"
+                      objectFitClass={
+                        hud.p2.id === 'nightfall'
+                          ? 'object-cover object-[50%_28%] scale-[2.1] -scale-x-[2.1]'
+                          : 'object-cover object-[50%_14%] scale-[1.45] -scale-x-[1.45]'
+                      }
+                    />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-0.5 flex flex-row-reverse items-baseline justify-between gap-2">
+                      <span
+                        className={`font-display text-sm font-extrabold italic leading-none tracking-wide sm:text-xl ${
+                          hud.p2.id === 'nightfall' ? 'text-red-400' : 'text-amber-300'
+                        }`}
+                      >
+                        {hud.p2.name}
+                      </span>
+                      <span className="font-mono-num text-[10px] font-bold text-slate-200 sm:text-xs">
+                        {hud.p2.hp}
+                      </span>
+                    </div>
+
+                    <div className="relative h-3 w-full overflow-hidden border border-white/35 bg-black/75 skew-x-12 sm:h-4">
+                      <div
+                        className="absolute inset-y-0 right-0 bg-amber-300/85 transition-[width] duration-75"
+                        style={{ width: `${p2TrailPct}%` }}
+                      />
+                      <div
+                        className={`absolute inset-y-0 right-0 ${
+                          hud.p2.id === 'nightfall'
+                            ? 'bg-gradient-to-l from-red-700 via-red-500 to-rose-400'
+                            : 'bg-gradient-to-l from-amber-600 via-amber-400 to-yellow-200'
+                        }`}
+                        style={{ width: `${p2HpPct}%` }}
+                      />
+                    </div>
+
+                    <div className="mt-1 flex flex-row-reverse items-center gap-1.5">
+                      <div className="relative h-1.5 flex-1 overflow-hidden border border-white/25 bg-black/70 skew-x-12 sm:h-2">
+                        <div
+                          className="absolute inset-y-0 right-0 bg-slate-400/90 transition-[width] duration-75"
+                          style={{ width: `${hud.p2.energy}%` }}
+                        />
+                        <div className="absolute inset-y-0 right-1/2 w-[1.5px] bg-white/75" />
+                      </div>
+                      <span className="font-mono-num text-[9px] font-bold text-slate-400 sm:text-[10px]">
+                        {hud.p2.energy}%
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Compact Utility Controls */}
+              <div className="pointer-events-auto mt-1.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={handleBackToMenu}
+                    className="flex cursor-pointer items-center gap-1 border border-white/20 bg-black/58 px-2 py-1 text-[10px] font-medium text-slate-200 backdrop-blur-sm hover:border-white/50 hover:text-white sm:text-xs whitespace-nowrap shrink-0"
+                  >
+                    <ArrowLeft className="h-3 w-3" />
+                    Menú
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="flex cursor-pointer items-center gap-1 border border-white/20 bg-black/58 px-2 py-1 text-[10px] font-medium text-slate-200 backdrop-blur-sm hover:border-white/50 hover:text-white sm:text-xs whitespace-nowrap shrink-0"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reiniciar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleMute}
+                    aria-label={hud.muted ? 'Activar sonido' : 'Silenciar'}
+                    className="flex cursor-pointer items-center justify-center border border-white/20 bg-black/58 px-1.5 py-1 text-slate-200 backdrop-blur-sm hover:border-white/50 hover:text-white shrink-0"
+                  >
+                    {hud.muted ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowTouchPad((prev) => !prev)}
+                    aria-label="Mostrar u ocultar controles táctiles"
+                    className={`flex cursor-pointer items-center justify-center border px-1.5 py-1 backdrop-blur-sm shrink-0 ${
+                      showTouchPad
+                        ? 'border-amber-400/70 bg-amber-500/25 text-amber-200'
+                        : 'border-white/20 bg-black/58 text-slate-300 hover:border-white/50 hover:text-white'
+                    }`}
+                  >
+                    <Gamepad2 className="h-3 w-3" />
+                  </button>
+                </div>
+
+                {/* Rival Behavior Segmented Toggle */}
+                <div className="flex items-center gap-0.5 border border-white/20 bg-black/60 p-0.5 backdrop-blur-sm">
+                  <span className="hidden px-1.5 text-[10px] font-medium text-slate-400 sm:inline whitespace-nowrap">
+                    Rival:
+                  </span>
+                  {(['quieto', 'guardia', 'ia'] as RivalMode[]).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => handleRivalMode(mode)}
+                      className={`cursor-pointer px-2 py-0.5 text-[10px] font-semibold capitalize transition-colors whitespace-nowrap shrink-0 ${
+                        hud.rivalMode === mode
+                          ? 'bg-white text-slate-950'
+                          : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      {mode === 'ia' ? 'IA' : mode}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Awakening / Training Banner */}
+            {hud.banner && (
+              <div
+                key={hud.banner.key}
+                className="pointer-events-none absolute inset-x-0 top-[28%] z-20 flex flex-col items-center text-center animate-select-in"
+              >
+                <span
+                  className="font-display text-[clamp(2rem,6vw,4.5rem)] font-extrabold italic leading-none tracking-[0.14em] drop-shadow-[0_4px_24px_rgba(0,0,0,0.95)]"
+                  style={{ color: hud.banner.color }}
+                >
+                  {hud.banner.text}
+                </span>
+                <span className="mt-1 bg-black/55 px-3 py-0.5 text-[11px] font-medium tracking-wider text-slate-100 backdrop-blur-xs sm:text-sm">
+                  {hud.banner.subtext}
+                </span>
+              </div>
+            )}
+
+            {/* Desktop Keycap Legend (when touch pad hidden) */}
+            {!showTouchPad && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-2.5 z-20 hidden justify-center md:flex">
+                <div className="flex items-center gap-4 border border-white/15 bg-black/58 px-4 py-1 text-[11px] text-slate-300 backdrop-blur-xs">
+                  <span><strong className="font-mono-num text-white">A/D</strong> Mover · Bloquear</span>
+                  <span><strong className="font-mono-num text-white">W/S</strong> Saltar / Agacharse</span>
+                  <span><strong className="font-mono-num text-white">J</strong> A · Puño débil</span>
+                  <span><strong className="font-mono-num text-amber-300">K</strong> B · Puño fuerte</span>
+                  <span><strong className="font-mono-num text-white">L</strong> C · Patada débil</span>
+                  <span><strong className="font-mono-num text-amber-300">U</strong> D · Patada fuerte</span>
+                </div>
+              </div>
+            )}
+
+            {/* Classic KOF Touch Controls: Virtual Joystick (Left) + A/B/C/D Arc (Right) */}
+            {showTouchPad && (
+              <TouchControls
+                onDirectionChange={(left, right, up, down) => {
+                  soundEngine.unlock();
+                  engineRef.current?.setDirectionInput(left, right, up, down);
+                }}
+                onAttackPress={handleAttackPress}
+                fighterColor={hud.p1.id === 'nightfall' ? 'red' : 'gold'}
+              />
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default App;
